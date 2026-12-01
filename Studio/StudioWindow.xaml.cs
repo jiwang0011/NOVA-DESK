@@ -37,18 +37,22 @@ public partial class StudioWindow:Window{
         StorePage.Visibility=Visibility.Collapsed;
     }
 
-    void DrawCards()
-    {
-        Gallery.Children.Clear();
-        MarketRows.Children.Clear();
-        foreach(var entry in ThemeLibrary.Catalog)
-        {
-            if(entry.Url!=null) MarketRows.Children.Add(ThemeRow(entry,true));
-            if(ThemeLibrary.Installed(entry.Id)) Gallery.Children.Add(ThemeRow(entry,false));
-        }
-    }
-
-    FrameworkElement ThemeRow(ThemeLibrary.Entry entry,bool market)
+    int first;
+    void Prev(object o,RoutedEventArgs e){first=(first+Packs.Items.Count-1)%Packs.Items.Count;DrawCards();}
+    void Next(object o,RoutedEventArgs e){first=(first+1)%Packs.Items.Count;DrawCards();}
+    void DrawCards(){
+      var packs=Packs.ItemsSource.Cast<string>().ToArray();MarketRows.Children.Clear(); foreach(var entry in ThemeLibrary.Catalog.OrderByDescending(x=>x.Url!=null)) MarketRows.Children.Add(ThemeRow(entry));Gallery.Children.Clear();for(int i=0;i<3;i++){string pack=packs[(first+i)%packs.Length];var surface=new Grid{ClipToBounds=true};
+surface.Background=new System.Windows.Media.ImageBrush(Pic(pack,"Wallpaper.jpg")){Stretch=System.Windows.Media.Stretch.UniformToFill,AlignmentX=System.Windows.Media.AlignmentX.Right};
+var symbols=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Width=i==0?98:66,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(14)};foreach(var symbol in new[]{"RecycleEmpty","WPS","Chrome","Feishu"})symbols.Children.Add(new Image{Source=Pic(pack,symbol+".png"),Height=i==0?43:28,Margin=new Thickness(2)});surface.Children.Add(symbols);var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(i==0?30:18,0,12,i==0?30:16)};
+var title=ThemeLibrary.Catalog.First(x=>x.Id==pack).Title;
+labels.Children.Add(new TextBlock{Text=pack,FontSize=i==0?15:11,FontFamily=new System.Windows.Media.FontFamily("Bahnschrift"),Foreground=System.Windows.Media.Brushes.LightCyan});
+labels.Children.Add(new TextBlock{Text=title,FontSize=i==0?42:24,FontWeight=FontWeights.Light,Foreground=System.Windows.Media.Brushes.White});
+surface.Children.Add(new Border{Background=new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.Transparent,System.Windows.Media.Color.FromArgb(220,10,23,40),90),Height=i==0?165:90,VerticalAlignment=VerticalAlignment.Bottom});surface.Children.Add(labels);
+var card=new Button{Content=surface,Padding=new Thickness(0),Margin=new Thickness(5),ToolTip="查看"+title,Cursor=System.Windows.Input.Cursors.Hand};
+var frame=new FrameworkElementFactory(typeof(ContentPresenter));frame.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);frame.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Stretch);card.Template=new ControlTemplate(typeof(Button)){VisualTree=frame};
+surface.SizeChanged+=(s,e)=>surface.Clip=new System.Windows.Media.RectangleGeometry(new Rect(e.NewSize),16,16);
+card.Click+=(s,e)=>{Packs.SelectedItem=pack;IconsPage(s,e);};Grid.SetColumn(card,i==0?0:1);Grid.SetRow(card,i==2?1:0);Grid.SetRowSpan(card,i==0?2:1);Gallery.Children.Add(card);}
+    }    FrameworkElement ThemeRow(ThemeLibrary.Entry entry)
     {
         var row=new DockPanel();
         var preview=new Grid {Width=236,Height=124,ClipToBounds=true};
@@ -60,7 +64,7 @@ public partial class StudioWindow:Window{
         DockPanel.SetDock(preview,Dock.Left);
         row.Children.Add(preview);
         bool installed=ThemeLibrary.Installed(entry.Id);
-        var action=new Button {Content=installed?(market?"在本地查看":"查看主题"):"下载主题",Style=(Style)FindResource("Glass"),VerticalAlignment=VerticalAlignment.Center};
+        var action=new Button {Content=installed?"在本地查看":"下载主题",Style=(Style)FindResource("Glass"),VerticalAlignment=VerticalAlignment.Center};
         action.Click+=async (sender,args)=>{
             if(!ThemeLibrary.Installed(entry.Id)){
                 action.IsEnabled=false;
@@ -73,7 +77,7 @@ public partial class StudioWindow:Window{
                 } catch(Exception ex){MessageBox.Show(this,"下载失败："+ex.Message);action.Content="重新下载";action.IsEnabled=true;}
                 return;
             }
-            if(market) LocalPage(sender,args);
+            LocalPage(sender,args);
             Packs.SelectedItem=entry.Id;
             IconsPage(sender,args);
         };
@@ -242,6 +246,7 @@ public partial class StudioWindow:Window{
       if(dialog.ShowDialog()!=true)return;var failed=new List<string>();foreach(var p in chosen){try{if(store.Targets.Contains(p,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{p});OriginalIcon.Repair(p);}catch(Exception ex){failed.Add(Path.GetFileName(p)+" · "+ex.Message);continue;}desk.Maps.Remove(p);desk.ShellMaps.Remove(p);desk.OriginalIcons.Add(p);}desk.Save();model.Status=$"已恢复 {chosen.Count-failed.Count} 项的原图标。";if(failed.Count>0)MessageBox.Show(this,string.Join("\n",failed),"未能恢复的项目");});}
     [STAThread]public static void Main(string[] args){if(args.SequenceEqual(new[]{"--update-startup-path"})){Environment.ExitCode=StartupRegistration.MigrateSiblingRelease()?0:1;return;}if(args.SequenceEqual(new[]{"--refresh-desktop-icons"})){Environment.ExitCode=DesktopIconRefresh.Refresh()?0:1;return;}if(args.SequenceEqual(new[]{"--recover-desktop"})){var state=DeskState.Load();var store=new IconStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));var paths=DeskState.Files().Where(AppIcons.IsShortcut).ToHashSet(StringComparer.OrdinalIgnoreCase);foreach(var path in paths){try{if(store.Targets.Contains(path,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{path});}catch(UnauthorizedAccessException){}try{OriginalIcon.Repair(path);}catch(Exception ex){Console.Error.WriteLine(path+" "+ex.Message);continue;}state.OriginalIcons.Add(path);state.Maps.Remove(path);state.ShellMaps.Remove(path);}state.Save();return;}if(args.Length==2 && args[0]=="--taskbar-guard"){ModeDock.Guard(long.Parse(args[1]));return;}if(args.Length==2 && args[0] is "--preview" or "--preview-workbench"){new Application();Window win=args[0]=="--preview-workbench"?new Board(DeskState.Load(),1):new StudioWindow();var view=(FrameworkElement)win.Content;view.Measure(new Size(1220,790));view.Arrange(new Rect(0,0,1220,790));view.UpdateLayout();var bitmap=new RenderTargetBitmap(1220,790,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render((System.Windows.Media.Visual)win.Content);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=File.Create(args[1]);encoder.Save(output);return;}if(args.Length==2 && args[0]=="--self-check"){ShellCheck.Run(Path.Combine(args[1],Guid.NewGuid().ToString()));return;}new Application().Run(new StudioWindow());}
 }
+
 
 
 
