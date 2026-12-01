@@ -8,7 +8,7 @@ namespace NovaDesk;
 record Art(string Name,string Image,string Icon){public string Label=>Name switch{"Vivado"=>"逻辑工坊","GLAccel"=>"疾速梨","StockView"=>"行情观察","DevCpp"=>"代码终端","Digital"=>"数字电路","CreativeApp"=>"声音控制台","RedNote"=>"红色手记","LittleNightmares"=>"雨衣旅人","LayersOfFear"=>"画中迷境","Kingdom"=>"双冠王国","WallpaperEngine"=>"风景放映机",_=>Name};}
 class StudioModel:INotifyPropertyChanged{
     public event PropertyChangedEventHandler PropertyChanged;
-    public string Theme{get;set;}="PLUSH WORLD"; public string Assets=>Path.Combine(AppContext.BaseDirectory,"Themes",Theme);
+    public string Theme{get;set;}="PLUSH WORLD"; public string Assets=>ThemeLibrary.Assets(Theme);
     public string Wallpaper=>Path.Combine(Assets,"Wallpaper.jpg");
     public Art[] Icons=>Directory.GetFiles(Assets,"*.ico").Where(p=>AppIcons.Names.Contains(Path.GetFileNameWithoutExtension(p)) || Path.GetFileNameWithoutExtension(p) == "Folder" || Path.GetFileNameWithoutExtension(p).StartsWith("Recycle") || (Theme=="PLUSH WORLD" && "Downloads RecycleEmpty RecycleFull Browser Computer Music Controller Pictures Cloud Mail Video".Split().Contains(Path.GetFileNameWithoutExtension(p)))).OrderBy(p=>Array.IndexOf(AppIcons.Names,Path.GetFileNameWithoutExtension(p))<0?1:0).ThenBy(p=>p).Select(p=>new Art(Path.GetFileNameWithoutExtension(p),Path.ChangeExtension(p,".png"),p)).ToArray();    public Art Selected{get;set;}
     string status="应用整套主题会更换壁纸和应用快捷方式图标。文件夹可通过「替换桌面图标」单独设置。";
@@ -18,26 +18,70 @@ class StudioModel:INotifyPropertyChanged{
 public partial class StudioWindow:Window{
     readonly StudioModel model=new();
     readonly IconStore store=new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));
-    readonly DeskState desk=DeskState.Load(); public StudioWindow(){InitializeComponent();Closed+=(s,e)=>taskbarTrim?.Close();Loaded+=async(s,e)=>{AppliedTheme.Text="当前已应用 · "+desk.Theme;try{StartupRegistration.MigrateSiblingRelease();}catch(UnauthorizedAccessException){}modeIndex=Math.Clamp(desk.Mode,0,4);Modes.Content=new[]{"极简桌面","效率工作台","学习专注","星环监控","夜间时钟"}[modeIndex]+"  ⌄";if(desk.NativeTaskbar!=NativeTaskbarStyle.System) await ApplyTaskbar(desk.NativeTaskbar);};DataContext=model;Packs.ItemsSource=new[]{"PLUSH WORLD","CARTOON WORLD","CYBER TECH","LUXURY SILVER","ALPINE LAKE","AURORA NIGHT","LILAC SKY"};Scenery.Source=Pic("CYBER TECH","Monitor.png");first=Math.Max(0,Array.IndexOf(Packs.ItemsSource.Cast<string>().ToArray(),desk.Theme));Packs.SelectedItem=desk.Theme; if(store.Pending)model.Status="已有一批图标备份可恢复。";} void Switch(object o,SelectionChangedEventArgs e){if(Packs.SelectedItem is not string name)return;model.Theme=name;DrawCards();model.Selected=model.Icons[0];DataContext=null;DataContext=model;DesktopIcons.Children.Clear();var bin=RecycleBin.Icon();foreach(var a in model.Icons.Where(a=>a.Name==bin || a.Name=="Folder").Concat(model.Icons.Where(a=>a.Name!=bin && a.Name!="Folder").Take(10)))DesktopIcons.Children.Add(new Image{Source=new BitmapImage(new Uri(a.Image)),Margin=new Thickness(3),ToolTip=a.Name==bin?"回收站":a.Name});if(store.Pending)model.Status="已有一批图标备份可恢复。";}
-    void Minimize(object s,RoutedEventArgs e)=>WindowState=WindowState.Minimized; void Maximize(object s,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;void CloseApp(object s,RoutedEventArgs e)=>Close();void DragHeader(object s,System.Windows.Input.MouseButtonEventArgs e){if(e.Handled)return;if(e.ClickCount==2)Maximize(s,e);else DragMove();} int first;
+    readonly DeskState desk=DeskState.Load(); public StudioWindow(){InitializeComponent();Closed+=(s,e)=>taskbarTrim?.Close();Loaded+=async(s,e)=>{AppliedTheme.Text="当前已应用 · "+desk.Theme;try{StartupRegistration.MigrateSiblingRelease();}catch(UnauthorizedAccessException){}modeIndex=Math.Clamp(desk.Mode,0,4);Modes.Content=new[]{"极简桌面","效率工作台","学习专注","星环监控","夜间时钟"}[modeIndex]+"  ⌄";if(desk.NativeTaskbar!=NativeTaskbarStyle.System) await ApplyTaskbar(desk.NativeTaskbar);};DataContext=model;Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();Scenery.Source=Pic("CYBER TECH","Monitor.png");Packs.SelectedItem=ThemeLibrary.Installed(desk.Theme)?desk.Theme:AllThemes[0]; if(store.Pending)model.Status="已有一批图标备份可恢复。";} void Switch(object o,SelectionChangedEventArgs e){if(Packs.SelectedItem is not string name)return;model.Theme=name;DrawCards();model.Selected=model.Icons[0];DataContext=null;DataContext=model;DesktopIcons.Children.Clear();var bin=RecycleBin.Icon();foreach(var a in model.Icons.Where(a=>a.Name==bin || a.Name=="Folder").Concat(model.Icons.Where(a=>a.Name!=bin && a.Name!="Folder").Take(10)))DesktopIcons.Children.Add(new Image{Source=new BitmapImage(new Uri(a.Image)),Margin=new Thickness(3),ToolTip=a.Name==bin?"回收站":a.Name});if(store.Pending)model.Status="已有一批图标备份可恢复。";}
+    static readonly string[] AllThemes=ThemeLibrary.Catalog.Select(x=>x.Id).ToArray();
+    void Minimize(object s,RoutedEventArgs e)=>WindowState=WindowState.Minimized; void Maximize(object s,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;void CloseApp(object s,RoutedEventArgs e)=>Close();void DragHeader(object s,System.Windows.Input.MouseButtonEventArgs e){if(e.Handled)return;if(e.ClickCount==2)Maximize(s,e);else DragMove();}
     static BitmapImage Pic(string pack,string file)=>new(new Uri(Path.Combine(AppContext.BaseDirectory,"Themes",pack,file)));
-    void HomePage(object o,RoutedEventArgs e){StudioPage.Visibility=Visibility.Collapsed;StorePage.Visibility=Visibility.Visible;}
-    void IconsPage(object o,RoutedEventArgs e){StudioPage.Visibility=Visibility.Visible;StorePage.Visibility=Visibility.Collapsed;}
-    void Prev(object o,RoutedEventArgs e){first=(first+6)%7;DrawCards();}
-    void Next(object o,RoutedEventArgs e){first=(first+1)%7;DrawCards();}
-    void DrawCards(){
-      var packs=Packs.ItemsSource.Cast<string>().ToArray();int selected=Array.IndexOf(packs,model.Theme);Gallery.Children.Clear();for(int i=0;i<3;i++){string pack=packs[(first+i)%packs.Length];var surface=new Grid{ClipToBounds=true};
-surface.Background=new System.Windows.Media.ImageBrush(Pic(pack,"Wallpaper.jpg")){Stretch=System.Windows.Media.Stretch.UniformToFill,AlignmentX=System.Windows.Media.AlignmentX.Right};
-var symbols=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Width=i==0?98:66,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(14)};foreach(var symbol in new[]{"RecycleEmpty","WPS","Chrome","Feishu"})symbols.Children.Add(new Image{Source=Pic(pack,symbol+".png"),Height=i==0?43:28,Margin=new Thickness(2)});surface.Children.Add(symbols);var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(i==0?30:18,0,12,i==0?30:16)};
-var titles=new[]{"毛绒世界","卡通世界","未来科技","高级银白","高山湖泊","极光之夜","淡紫云海"};
-labels.Children.Add(new TextBlock{Text=pack,FontSize=i==0?15:11,FontFamily=new System.Windows.Media.FontFamily("Bahnschrift"),Foreground=System.Windows.Media.Brushes.LightCyan});
-labels.Children.Add(new TextBlock{Text=titles[(first+i)%7],FontSize=i==0?42:24,FontWeight=FontWeights.Light,Foreground=System.Windows.Media.Brushes.White});
-surface.Children.Add(new Border{Background=new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Colors.Transparent,System.Windows.Media.Color.FromArgb(220,10,23,40),90),Height=i==0?165:90,VerticalAlignment=VerticalAlignment.Bottom});surface.Children.Add(labels);
-var card=new Button{Content=surface,Padding=new Thickness(0),Margin=new Thickness(5),ToolTip="查看"+titles[(first+i)%7],Cursor=System.Windows.Input.Cursors.Hand};
-var frame=new FrameworkElementFactory(typeof(ContentPresenter));frame.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);frame.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Stretch);card.Template=new ControlTemplate(typeof(Button)){VisualTree=frame};
-surface.SizeChanged+=(s,e)=>surface.Clip=new System.Windows.Media.RectangleGeometry(new Rect(e.NewSize),16,16);
-card.Click+=(s,e)=>{Packs.SelectedItem=pack;IconsPage(s,e);};Grid.SetColumn(card,i==0?0:1);Grid.SetRow(card,i==2?1:0);Grid.SetRowSpan(card,i==0?2:1);Gallery.Children.Add(card);}
-    }    void Run(Action action){try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message);}}
+    void LocalPage(object sender,RoutedEventArgs e)
+    {
+        bool open = Market.Visibility == Visibility.Visible || sender != LibraryTab;
+        Market.Visibility=open?Visibility.Collapsed:Visibility.Visible;
+        StorePage.Visibility=LocalTools.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        StudioPage.Visibility=Visibility.Collapsed;
+        LibraryTab.Content=open?"主题下载":"本地";
+        DrawCards();
+    }
+    void IconsPage(object sender,RoutedEventArgs e)
+    {
+        StudioPage.Visibility=Visibility.Visible;
+        StorePage.Visibility=Visibility.Collapsed;
+    }
+
+    void DrawCards()
+    {
+        Gallery.Children.Clear();
+        MarketRows.Children.Clear();
+        foreach(var entry in ThemeLibrary.Catalog)
+        {
+            if(entry.Url!=null) MarketRows.Children.Add(ThemeRow(entry,true));
+            if(ThemeLibrary.Installed(entry.Id)) Gallery.Children.Add(ThemeRow(entry,false));
+        }
+    }
+
+    FrameworkElement ThemeRow(ThemeLibrary.Entry entry,bool market)
+    {
+        var row=new DockPanel();
+        var preview=new Grid {Width=236,Height=124,ClipToBounds=true};
+        preview.Children.Add(new Image {Source=Pic(entry.Id,"Wallpaper.jpg"),Stretch=System.Windows.Media.Stretch.UniformToFill});
+        var icons=new System.Windows.Controls.Primitives.UniformGrid {Rows=2,Columns=2,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(8)};
+        foreach(var id in new[]{"RecycleEmpty","WPS","Chrome","Feishu"})
+            icons.Children.Add(new Image {Width=28,Height=28,Margin=new Thickness(2),Source=Pic(entry.Id,id+".png")});
+        preview.Children.Add(icons);
+        DockPanel.SetDock(preview,Dock.Left);
+        row.Children.Add(preview);
+        bool installed=ThemeLibrary.Installed(entry.Id);
+        var action=new Button {Content=installed?(market?"在本地查看":"查看主题"):"下载主题",Style=(Style)FindResource("Glass"),VerticalAlignment=VerticalAlignment.Center};
+        action.Click+=async (sender,args)=>{
+            if(!ThemeLibrary.Installed(entry.Id)){
+                action.IsEnabled=false;
+                action.Content="正在下载…";
+                try {
+                    await ThemeLibrary.Download(entry.Id);
+                    Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();
+                    Packs.SelectedItem=entry.Id;
+                    DrawCards();
+                } catch(Exception ex){MessageBox.Show(this,"下载失败："+ex.Message);action.Content="重新下载";action.IsEnabled=true;}
+                return;
+            }
+            if(market) LocalPage(sender,args);
+            Packs.SelectedItem=entry.Id;
+            IconsPage(sender,args);
+        };
+        DockPanel.SetDock(action,Dock.Right);
+        row.Children.Add(action);
+        row.Children.Add(new TextBlock {Text=entry.Title,FontSize=22,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(20,0,0,0)});
+        return new Border {Child=row,Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(212,24,48,69)),CornerRadius=new CornerRadius(14),Padding=new Thickness(12),Margin=new Thickness(0,0,0,12)};
+    }void Run(Action action){try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message);}}
     void Wall(object o,RoutedEventArgs e){var d=new OpenFileDialog{Filter="壁纸|*.jpg;*.jpeg;*.png;*.bmp"};if(d.ShowDialog(this)==true)Run(()=>{desk.SetWall(d.FileName);model.Status="已导入并设置壁纸。";});}
     bool applyingPack;
 
@@ -198,6 +242,11 @@ card.Click+=(s,e)=>{Packs.SelectedItem=pack;IconsPage(s,e);};Grid.SetColumn(card
       if(dialog.ShowDialog()!=true)return;var failed=new List<string>();foreach(var p in chosen){try{if(store.Targets.Contains(p,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{p});OriginalIcon.Repair(p);}catch(Exception ex){failed.Add(Path.GetFileName(p)+" · "+ex.Message);continue;}desk.Maps.Remove(p);desk.ShellMaps.Remove(p);desk.OriginalIcons.Add(p);}desk.Save();model.Status=$"已恢复 {chosen.Count-failed.Count} 项的原图标。";if(failed.Count>0)MessageBox.Show(this,string.Join("\n",failed),"未能恢复的项目");});}
     [STAThread]public static void Main(string[] args){if(args.SequenceEqual(new[]{"--update-startup-path"})){Environment.ExitCode=StartupRegistration.MigrateSiblingRelease()?0:1;return;}if(args.SequenceEqual(new[]{"--refresh-desktop-icons"})){Environment.ExitCode=DesktopIconRefresh.Refresh()?0:1;return;}if(args.SequenceEqual(new[]{"--recover-desktop"})){var state=DeskState.Load();var store=new IconStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));var paths=DeskState.Files().Where(AppIcons.IsShortcut).ToHashSet(StringComparer.OrdinalIgnoreCase);foreach(var path in paths){try{if(store.Targets.Contains(path,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{path});}catch(UnauthorizedAccessException){}try{OriginalIcon.Repair(path);}catch(Exception ex){Console.Error.WriteLine(path+" "+ex.Message);continue;}state.OriginalIcons.Add(path);state.Maps.Remove(path);state.ShellMaps.Remove(path);}state.Save();return;}if(args.Length==2 && args[0]=="--taskbar-guard"){ModeDock.Guard(long.Parse(args[1]));return;}if(args.Length==2 && args[0] is "--preview" or "--preview-workbench"){new Application();Window win=args[0]=="--preview-workbench"?new Board(DeskState.Load(),1):new StudioWindow();var view=(FrameworkElement)win.Content;view.Measure(new Size(1220,790));view.Arrange(new Rect(0,0,1220,790));view.UpdateLayout();var bitmap=new RenderTargetBitmap(1220,790,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render((System.Windows.Media.Visual)win.Content);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=File.Create(args[1]);encoder.Save(output);return;}if(args.Length==2 && args[0]=="--self-check"){ShellCheck.Run(Path.Combine(args[1],Guid.NewGuid().ToString()));return;}new Application().Run(new StudioWindow());}
 }
+
+
+
+
+
 
 
 

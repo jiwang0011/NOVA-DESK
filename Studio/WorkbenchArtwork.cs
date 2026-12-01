@@ -15,7 +15,7 @@ static class WorkbenchArtwork
         var key = (theme, location);
         if (Cache.TryGetValue(key, out var icon)) return icon;
 
-        var file = Path.Combine(AppContext.BaseDirectory, "Themes", theme, "Workbench", location + ".png");
+        var file = Path.Combine(ThemeLibrary.Assets(theme), "Workbench", location + ".png");
         if (!File.Exists(file))
             file = Path.Combine(AppContext.BaseDirectory, "Themes", "PLUSH WORLD", "Workbench", location + ".png");
 
@@ -25,3 +25,4 @@ static class WorkbenchArtwork
         return bitmap;
     }
 }
+

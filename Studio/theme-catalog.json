@@ -1,0 +1,36 @@
+[
+  {
+    "Id": "PLUSH WORLD",
+    "Title": "毛绒世界"
+  },
+  {
+    "Id": "CARTOON WORLD",
+    "Title": "卡通世界"
+  },
+  {
+    "Id": "CYBER TECH",
+    "Title": "未来科技"
+  },
+  {
+    "Id": "LUXURY SILVER",
+    "Title": "高级银白"
+  },
+  {
+    "Id": "ALPINE LAKE",
+    "Title": "高山湖泊"
+  },
+  {
+    "Id": "AURORA NIGHT",
+    "Title": "极光之夜"
+  },
+  {
+    "Id": "LILAC SKY",
+    "Title": "淡紫云海"
+  },
+  {
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.4/ORBIT-BLOOM.zip",
+    "Id": "ORBIT BLOOM",
+    "Title": "星轨花园",
+    "Hash": "E2664FDE1A3C9AA25EC9586410E1F12B1F3293C846568E7765FD4D0323A969B3"
+  }
+]
