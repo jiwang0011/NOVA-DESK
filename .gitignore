@@ -1,0 +1,12 @@
+/.dotnet/
+/.nuget/
+/Studio/bin/
+/Studio/obj/
+/Release/
+/Verification/
+/NOVA_DESK*/
+/ArtTools/
+/Nova.cs
+/plush-atlas.png
+/plush-wall.png
+/Legacy-Local/
