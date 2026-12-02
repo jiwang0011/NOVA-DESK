@@ -27,6 +27,18 @@ internal static class InstalledLauncher
                 {
                     if (executable.Exists && (executable.Attributes & FileAttributes.ReparsePoint) == 0)
                         executable.Delete();
+                    foreach (var temporary in folder.EnumerateFiles("NOVA_DESK.exe~RF*.TMP"))
+                    {
+                        if ((temporary.Attributes & FileAttributes.ReparsePoint) == 0 &&
+                            System.Text.RegularExpressions.Regex.IsMatch(temporary.Name,
+                                @"\ANOVA_DESK\.exe~RF[0-9a-f]{7,8}\.TMP\z",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        {
+                            try { temporary.Delete(); }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
+                    }
                     if (!folder.EnumerateFileSystemInfos().Any()) folder.Delete();
                 }
                 catch (IOException) { } // A running copy keeps its executable locked until it closes.
