@@ -254,7 +254,11 @@ card.Click+=(s,e)=>{Packs.SelectedItem=pack;IconsPage(s,e);};Grid.SetColumn(card
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var window = new StudioWindow();
         window.ContentRendered += async (s,e) => {
-            await Task.Run(InstalledLauncher.Migrate);
+            await Task.Run(() =>
+            {
+                InstalledLauncher.Migrate();
+                InstalledLauncher.CleanUpPreviousVersions();
+            });
             try {
                 await ThemeLibrary.Refresh();
                 var selection=window.Packs.SelectedItem;

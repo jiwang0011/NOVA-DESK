@@ -5,6 +5,38 @@ namespace NovaDesk;
 
 internal static class InstalledLauncher
 {
+    internal static void CleanUpPreviousVersions()
+    {
+        var current = new FileInfo(Environment.ProcessPath!).Directory;
+        var versions = current?.Parent;
+        if (versions?.Name != "versions" || !Version.TryParse(current!.Name, out var runningVersion)) return;
+        if (!File.Exists(Path.Combine(versions.Parent!.FullName, "Launcher.ps1"))) return;
+
+        try
+        {
+            if ((versions.Attributes & FileAttributes.ReparsePoint) != 0) return;
+            StartupRegistration.MigrateSiblingRelease();
+            foreach (var folder in versions.EnumerateDirectories())
+            {
+                if (!Version.TryParse(folder.Name, out var candidate) || candidate >= runningVersion ||
+                    candidate.Build < 0 || candidate.Revision >= 0 ||
+                    (folder.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+
+                var executable = new FileInfo(Path.Combine(folder.FullName, "NOVA_DESK.exe"));
+                try
+                {
+                    if (executable.Exists && (executable.Attributes & FileAttributes.ReparsePoint) == 0)
+                        executable.Delete();
+                    if (!folder.EnumerateFileSystemInfos().Any()) folder.Delete();
+                }
+                catch (IOException) { } // A running copy keeps its executable locked until it closes.
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Security.SecurityException) { }
+    }
     internal static void Migrate()
     {
         var version = new FileInfo(Environment.ProcessPath!).Directory;

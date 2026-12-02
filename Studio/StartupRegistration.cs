@@ -38,6 +38,15 @@ static class StartupRegistration
 
         var release = Directory.GetParent(Path.GetDirectoryName(running));
         var previousRelease = Directory.GetParent(Path.GetDirectoryName(previous));
+        if (release?.Name == "versions" &&
+            string.Equals(release.FullName, previousRelease?.FullName, StringComparison.OrdinalIgnoreCase) &&
+            Version.TryParse(Path.GetFileName(Path.GetDirectoryName(running)), out var currentVersion) &&
+            Version.TryParse(Path.GetFileName(Path.GetDirectoryName(previous)), out var previousVersion) &&
+            currentVersion > previousVersion)
+        {
+            Set(true);
+            return true;
+        }
         if (release?.Name != "Release" ||
             !string.Equals(release.FullName, previousRelease?.FullName, StringComparison.OrdinalIgnoreCase))
             return false;
