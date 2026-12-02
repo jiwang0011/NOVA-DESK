@@ -12,7 +12,51 @@ function Get-Current {
         $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'NOVA_DESK.exe'))
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
-function Install-Version($version,$source,$hash,[switch]$Online) {
+# NOVA updater protocol 2
+function Set-DownloadProgress($received,$total,$speed) {
+    if(!$Prompt){return}
+    if($total -gt 0){
+        $bar.Style='Continuous'
+        $bar.Value=[Math]::Min(100,[int][Math]::Floor(100.0*$received/$total))
+        $remaining=if($speed -gt 0){' · 约 {0:N0} 秒剩余' -f ([Math]::Max(0,$total-$received)/$speed)}else{''}
+        $label.Text='{0}% · {1:N1}/{2:N1} MB · {3:N2} MB/s{4}' -f $bar.Value,($received/1MB),($total/1MB),($speed/1MB),$remaining
+    } else {
+        $label.Text='已下载 {0:N1} MB · {1:N2} MB/s' -f ($received/1MB),($speed/1MB)
+    }
+    [Windows.Forms.Application]::DoEvents()
+}
+
+function Receive-Update($source,$partial,[long]$size) {
+    $uri=[uri]$source
+    if($uri.IsFile){Copy-Item -LiteralPath $uri.LocalPath -Destination $partial -Force;return}
+    $curl=Join-Path ([Environment]::GetFolderPath('System')) 'curl.exe'
+    if(!(Test-Path -LiteralPath $curl)){throw 'Windows curl.exe is required for online updates.'}
+    for($attempt=1;$attempt -le 3;$attempt++){
+        $existing=Get-Item -LiteralPath $partial -ErrorAction SilentlyContinue
+        $offset=if($existing){$existing.Length}else{0L}
+        if($size -gt 0 -and $offset -eq $size){return}
+        if($size -gt 0 -and $offset -gt $size){Remove-Item -LiteralPath $partial; $offset=0L}
+        $arguments=@('-q','--fail','--location','--silent','--connect-timeout','12','--speed-limit','1','--speed-time','30','--output',('"{0}"' -f $partial))
+        if($offset -gt 0){$arguments+=@('--continue-at','-')}
+        $arguments+=('"{0}"' -f $uri.AbsoluteUri)
+        $process=Start-Process -FilePath $curl -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        try {
+            while(!$process.WaitForExit(250)){
+                $file=Get-Item -LiteralPath $partial -ErrorAction SilentlyContinue
+                $received=if($file){$file.Length}else{$offset}
+                Set-DownloadProgress $received $size ([Math]::Max(0,$received-$offset)/[Math]::Max(0.25,$timer.Elapsed.TotalSeconds))
+            }
+            if($process.ExitCode -eq 0){return}
+            if($process.ExitCode -eq 33 -or $process.ExitCode -eq 36){
+                if(Test-Path -LiteralPath $partial){Remove-Item -LiteralPath $partial}
+            }
+            if($Prompt){$label.Text="连接中断，正在重试（$attempt/3）…"; $window.Refresh()}
+        } finally {$process.Dispose()}
+    }
+    throw '暂时无法完成下载。已保存下载进度，下次更新时继续。'
+}
+function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size) {
     if($version -notmatch '^\d+\.\d+\.\d+$' -or $hash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid release metadata'}
     $dest=Join-Path $apps $version
     $installed=Join-Path $dest 'NOVA_DESK.exe'
@@ -20,9 +64,19 @@ function Install-Version($version,$source,$hash,[switch]$Online) {
     $stage=New-Item -ItemType Directory (Join-Path $apps ([guid]::NewGuid()))
     try {
         $exe=Join-Path $stage.FullName 'NOVA_DESK.exe'
-        if($Online){$client=New-Object Net.WebClient; try {$task=$client.DownloadFileTaskAsync([uri]$source,$exe); while(!$task.IsCompleted){if($Prompt){[Windows.Forms.Application]::DoEvents()}; Start-Sleep -Milliseconds 100}; $task.GetAwaiter().GetResult()} finally {$client.Dispose()}}
-        else {Copy-Item -LiteralPath $source -Destination $exe}
-        if((Get-FileHash $exe).Hash -ne $hash){throw 'Download verification failed'}
+        if($Online){
+            $partial=Join-Path $apps "$version-$hash.partial"
+            Receive-Update $source $partial $Size
+            if($Prompt){$label.Text='正在校验下载文件…';$window.Refresh()}
+            if((Get-FileHash -LiteralPath $partial).Hash -ne $hash){
+                Remove-Item -LiteralPath $partial
+                throw '下载文件校验失败，请重新更新。'
+            }
+            [IO.File]::Move($partial,$exe)
+        } else {
+            Copy-Item -LiteralPath $source -Destination $exe
+            if((Get-FileHash -LiteralPath $exe).Hash -ne $hash){throw 'Installation verification failed'}
+        }
         if(Test-Path $dest){
             if(Test-Path $installed){[IO.File]::Replace($exe,$installed,[NullString]::Value)}
             else{[IO.File]::Move($exe,$installed)}
@@ -41,8 +95,8 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             if($choice -ne 'Yes'){return}
             $window=New-Object Windows.Forms.Form
             $window.Text="NOVA DESK · 正在更新"
-            $window.Width=380
-            $window.Height=115
+            $window.Width=515
+            $window.Height=145
             $window.ControlBox=$false
             $window.StartPosition='CenterScreen'
             $label=New-Object Windows.Forms.Label
@@ -51,10 +105,24 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             $label.Left=16
             $label.Top=20
             $window.Controls.Add($label)
+            $bar=New-Object Windows.Forms.ProgressBar
+            $bar.SetBounds(16,56,464,18)
+            $bar.Style='Marquee'
+            $window.Controls.Add($bar)
             $window.Show()
             $window.Refresh()
         }
-        try { Install-Version $m.version "$base/download/v$($m.version)/NOVA_DESK.exe" $m.sha256 -Online } finally {if($Prompt){$window.Dispose()}}
+        try {
+            try {$lock=[IO.File]::Open((Join-Path $apps 'update.lock'),'OpenOrCreate','ReadWrite','None')}
+            catch [IO.IOException] {return}
+            try {
+                Install-Version $m.version "$base/download/v$($m.version)/NOVA_DESK.exe" $m.sha256 -Online -Size $m.size
+            } finally {$lock.Dispose()}
+            if($Prompt){[void][Windows.Forms.MessageBox]::Show('更新已下载并校验，下次启动时生效。','NOVA DESK 更新')}
+        } catch {
+            if($Prompt){[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'NOVA DESK 更新')}
+            throw
+        } finally {if($Prompt){$window.Dispose()}}
     }
 }
 if($MyInvocation.InvocationName -eq '.'){return}
