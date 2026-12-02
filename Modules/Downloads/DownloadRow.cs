@@ -24,6 +24,7 @@ internal static class DownloadRow
         row.Children.Add(action);
         if(installed && uninstall!=null){
             var remove=new Button{Content="卸载主题",Style=style,VerticalAlignment=VerticalAlignment.Center};
+            System.Windows.Automation.AutomationProperties.SetName(remove,"卸载主题 "+title);
             remove.Click+=uninstall;
             DockPanel.SetDock(remove,Dock.Right);
             row.Children.Add(remove);
