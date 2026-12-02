@@ -1,1 +1,12 @@
-{"schema":1,"hostVersion":"2.0.19","modules":[]}
+{
+  "schema": 1,
+  "hostVersion": "2.0.19",
+  "modules": [
+    {
+      "sha256": "9F65FC93C02831A0F667CF0D02C5B1785A58D51791DFDDA2184FD728BDCA02D1",
+      "size": 6656,
+      "url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.19/Downloads-9F65FC93C02831A0F667CF0D02C5B1785A58D51791DFDDA2184FD728BDCA02D1.dll",
+      "name": "Downloads"
+    }
+  ]
+}
