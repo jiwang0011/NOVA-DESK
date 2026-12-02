@@ -29,4 +29,16 @@
     <ProjectReference Include="../Modules/Gallery/NovaDesk.Gallery.csproj" />
     <ProjectReference Include="../Modules/Layout/NovaDesk.Layout.csproj" />
   </ItemGroup>
-</Project>
+  <Target Name="PrepareReplaceableModules" AfterTargets="PrepareForBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ModuleDeps Include="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == 'NOVA_DESK.deps.json'" />
+      <FilesToBundle Update="@(FilesToBundle)" Condition="$([System.String]::Copy('%(FilesToBundle.RelativePath)').StartsWith('NovaDesk.')) And '%(FilesToBundle.Extension)' == '.dll'">
+        <RelativePath>module-defaults/%(FilesToBundle.Filename).payload</RelativePath>
+      </FilesToBundle>
+    </ItemGroup>
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../updater/Prepare-ModuleBundle.ps1&quot; -Source &quot;%(ModuleDeps.FullPath)&quot; -Destination &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)module-host.deps.json&quot;" />
+    <ItemGroup>
+      <FilesToBundle Remove="@(ModuleDeps)" />
+      <FilesToBundle Include="$(IntermediateOutputPath)module-host.deps.json" RelativePath="NOVA_DESK.deps.json" />
+    </ItemGroup>
+  </Target></Project>

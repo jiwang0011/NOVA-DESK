@@ -18,6 +18,7 @@ internal static class DownloadRow
         row.Children.Add(preview);
         
         var action=new Button {Content=installed?"在本地查看":"下载主题",Style=style,VerticalAlignment=VerticalAlignment.Center};
+        System.Windows.Automation.AutomationProperties.SetName(action,(installed?"查看主题 ":"下载主题 ")+title);
         action.Click += clicked;
         DockPanel.SetDock(action,Dock.Right);
         row.Children.Add(action);

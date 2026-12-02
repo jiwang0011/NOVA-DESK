@@ -13,7 +13,7 @@ function Get-Current {
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
 # NOVA updater protocol 2 compatibility marker
-# NOVA updater protocol 4
+# NOVA updater protocol 5
 function Check-UpdateWindow {
     if(!$Prompt){return}
     [Windows.Forms.Application]::DoEvents()
@@ -173,9 +173,49 @@ function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size,$Del
         }
     } finally {if(Test-Path $stage.FullName){Remove-Item -LiteralPath $stage.FullName -Recurse -Force}}
 }
+function Sync-ModuleSet($current,$feed) {
+    if($feed.hostVersion -cne $current.Name -or $feed.schema -ne 1){return}
+    $known=@('Themes','Layout','Downloads','Gallery','Focus','Monitor','Workbench','Taskbar')
+    $dir=Join-Path $current.FullName 'modules'
+    [IO.Directory]::CreateDirectory($dir)|Out-Null
+    try{$guard=[IO.File]::Open((Join-Path $dir 'sync.lock'),'OpenOrCreate','ReadWrite','None')}catch [IO.IOException]{return}
+    try{
+        $map=[ordered]@{}
+        foreach($item in $feed.modules){
+            if($item.name -cnotin $known -or $map.Contains($item.name) -or $item.sha256 -cnotmatch '^[A-F0-9]{64}$' -or
+                $item.url -cnotmatch '^https://github\.com/jiwang0011/NOVA-DESK/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.dll$' -or
+                $item.size -le 0 -or $item.size -gt 32MB){throw 'Invalid module metadata'}
+            $map[$item.name]=$item.sha256
+            $file=Join-Path $dir ($item.sha256+'.dll')
+            if((Test-Path $file) -and (Get-FileHash $file).Hash -eq $item.sha256){continue}
+            $partial=$file+'.partial'
+            Receive-Update $item.url $partial $item.size
+            if((Get-FileHash $partial).Hash -ne $item.sha256){Remove-Item -LiteralPath $partial;throw 'Module checksum mismatch'}
+            Move-Item -LiteralPath $partial -Destination $file -Force
+        }
+        $json=ConvertTo-Json -InputObject $map -Compress
+        $active=Join-Path $dir 'active.json'
+        if((Test-Path $active) -and [IO.File]::ReadAllText($active) -ceq $json){return}
+        $candidate=Join-Path $dir 'candidate.json'
+        [IO.File]::WriteAllText($candidate,$json)
+        $report=Join-Path $dir ([guid]::NewGuid().ToString()+'.json')
+        $process=Start-Process (Join-Path $current.FullName 'NOVA_DESK.exe') -ArgumentList ('--verify-module-set "'+$report+'"') -WindowStyle Hidden -PassThru
+        try {
+            if(!$process.WaitForExit(45000)){$process.Kill();throw 'Module validation timed out'}
+            if($process.ExitCode -ne 0 -or !(Test-Path $report)){throw 'Module validation failed'}
+            if(Test-Path $active){[IO.File]::Replace($candidate,$active,[NullString]::Value)}else{[IO.File]::Move($candidate,$active)}
+        } finally {$process.Dispose();if(Test-Path $report){Remove-Item -LiteralPath $report}}
+    } finally {$guard.Dispose()}
+}
 function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/releases',[switch]$Prompt) {
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     $m=Invoke-RestMethod "$base/latest/download/nova-update.json" -TimeoutSec 8
+    if($m.version -eq $current.Name -and $base -eq 'https://github.com/jiwang0011/NOVA-DESK/releases'){
+        $feed=Invoke-RestMethod "https://raw.githubusercontent.com/jiwang0011/NOVA-DESK/main/updater/modules/$($current.Name).json" -TimeoutSec 15
+        $Prompt=$false
+        Sync-ModuleSet $current $feed
+        return
+    }
     if([version]$m.version -gt [version]$current.Name){
         if($Prompt){
             Add-Type -AssemblyName System.Windows.Forms
