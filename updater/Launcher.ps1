@@ -12,7 +12,8 @@ function Get-Current {
         $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'NOVA_DESK.exe'))
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
-# NOVA updater protocol 2
+# NOVA updater protocol 2 compatibility marker
+# NOVA updater protocol 3
 function Set-DownloadProgress($received,$total,$speed) {
     if(!$Prompt){return}
     if($total -gt 0){
@@ -56,7 +57,67 @@ function Receive-Update($source,$partial,[long]$size) {
     }
     throw '暂时无法完成下载。已保存下载进度，下次更新时继续。'
 }
-function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size) {
+function Expand-UpdateDelta($baseExe,$patchFile,$outputExe,[long]$targetSize) {
+    $basis=[IO.File]::OpenRead($baseExe)
+    try {
+        $patch=[IO.BinaryReader]::new([IO.File]::OpenRead($patchFile))
+        try {
+            if($patch.ReadInt32() -ne 0x31444F4E -or $patch.ReadInt64() -ne $targetSize){
+                throw 'Invalid delta header'
+            }
+            $output=[IO.File]::Open($outputExe,'CreateNew','Write','None')
+            try {
+                $buffer=New-Object byte[] (1MB)
+                while($output.Position -lt $targetSize){
+                    $command=$patch.ReadInt32()
+                    $length=[Math]::Abs([long]$command)
+                    if(!$length -or $length -gt $targetSize-$output.Position){throw 'Invalid delta length'}
+                    $source=$patch.BaseStream
+                    if($command -lt 0){
+                        $offset=$patch.ReadInt64()
+                        if($offset -lt 0 -or $offset -gt $basis.Length-$length){throw 'Invalid delta offset'}
+                        $basis.Position=$offset
+                        $source=$basis
+                    }
+                    while($length -gt 0){
+                        $read=$source.Read($buffer,0,[int][Math]::Min($length,$buffer.Length))
+                        if(!$read){throw 'Truncated delta'}
+                        $output.Write($buffer,0,$read)
+                        $length-=$read
+                    }
+                    if($Prompt){[Windows.Forms.Application]::DoEvents()}
+                }
+                if($patch.BaseStream.Position -ne $patch.BaseStream.Length){throw 'Unexpected delta data'}
+            } finally {$output.Dispose()}
+        } finally {$patch.Dispose()}
+    } finally {$basis.Dispose()}
+}
+
+function Try-UpdateDelta($entry,$basis,$source,$exe,[long]$targetSize,$targetHash) {
+    if(!$entry -or !$basis -or $entry.baseSha256 -notmatch '^[a-fA-F0-9]{64}$' -or
+       $entry.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $targetSize -le 0 -or
+       [long]$entry.size -le 0 -or [long]$entry.size -ge $targetSize){return $false}
+    $partial=Join-Path $apps "$($entry.sha256).delta.partial"
+    try {
+        if((Get-FileHash -LiteralPath $basis).Hash -ne $entry.baseSha256){return $false}
+        Receive-Update $source $partial $entry.size
+        if((Get-FileHash -LiteralPath $partial).Hash -ne $entry.sha256){
+            Remove-Item -LiteralPath $partial
+            throw 'Delta SHA-256 mismatch'
+        }
+        if($Prompt){$label.Text='正在合成并校验新版…';$window.Refresh()}
+        try {
+            Expand-UpdateDelta $basis $partial $exe $targetSize
+            if((Get-FileHash -LiteralPath $exe).Hash -ne $targetHash){throw 'Rebuilt executable SHA-256 mismatch'}
+        } finally {Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue}
+        return $true
+    } catch {
+        if(Test-Path -LiteralPath $exe){Remove-Item -LiteralPath $exe}
+        if($Prompt){$label.Text='增量包无法使用，正在下载完整更新…';$window.Refresh()}
+        return $false
+    }
+}
+function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size,$Delta,$BaseExe,$DeltaSource) {
     if($version -notmatch '^\d+\.\d+\.\d+$' -or $hash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid release metadata'}
     $dest=Join-Path $apps $version
     $installed=Join-Path $dest 'NOVA_DESK.exe'
@@ -64,7 +125,9 @@ function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size) {
     $stage=New-Item -ItemType Directory (Join-Path $apps ([guid]::NewGuid()))
     try {
         $exe=Join-Path $stage.FullName 'NOVA_DESK.exe'
-        if($Online){
+        if($Online -and (Try-UpdateDelta $Delta $BaseExe $DeltaSource $exe $Size $hash)){
+            # The reconstructed executable already passed the full release hash.
+        } elseif($Online){
             $partial=Join-Path $apps "$version-$hash.partial"
             Receive-Update $source $partial $Size
             if($Prompt){$label.Text='正在校验下载文件…';$window.Refresh()}
@@ -116,7 +179,10 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             try {$lock=[IO.File]::Open((Join-Path $apps 'update.lock'),'OpenOrCreate','ReadWrite','None')}
             catch [IO.IOException] {return}
             try {
-                Install-Version $m.version "$base/download/v$($m.version)/NOVA_DESK.exe" $m.sha256 -Online -Size $m.size
+                $delta=$m.patches | Where-Object {$_.from -eq $current.Name} | Select-Object -First 1
+                $releasePath="$base/download/v$($m.version)"
+                $baseExe=if($current.FullName){Join-Path $current.FullName 'NOVA_DESK.exe'}
+                Install-Version $m.version "$releasePath/NOVA_DESK.exe" $m.sha256 -Online -Size $m.size -Delta $delta -BaseExe $baseExe -DeltaSource "$releasePath/NOVA_DESK_from-$($current.Name).delta"
             } finally {$lock.Dispose()}
             if($Prompt){[void][Windows.Forms.MessageBox]::Show('更新已下载并校验，下次启动时生效。','NOVA DESK 更新')}
         } catch {

@@ -18,7 +18,16 @@ For a smaller release, run `updater/Prepare-ThemeAssets.ps1 -Destination Release
 
 Publish `NOVA_DESK.exe`, `NOVA_DESK_Setup.exe`, and `nova-update.json` to the GitHub Release tagged `v<version>`. The manifest contains the version, SHA-256 and executable size in bytes. Build the self-contained installer with `updater/Build-Setup.ps1` using the executable and this manifest. Mark the tested release as latest to enable updates.
 
+For clients with the incremental updater, generate optional patches before building the installer:
+
+```powershell
+./updater/Build-Delta.ps1 -FromVersion 2.0.11 -BaseExe Release/v2.0.11/NOVA_DESK.exe -ReleaseDirectory Release/v2.0.12
+```
+
+Use the exact executable served by the older release as the base. Repeat for other supported bases. Upload each generated delta with the manifest and full executable. Clients without a matching base use the full executable. Keep the full executable at the existing release URL for older launchers. Build the installer after all patches have been added to the manifest.
+
 ## Publishing a downloadable theme
 
-Add an entry to Studio/theme-catalog.json with a unique Id, Chinese Title, immutable HTTPS release asset Url and uppercase SHA-256 Hash. Store its artwork under Themes/<Id>. Exclude that directory from the full-content glob in Studio.csproj and include only Wallpaper.jpg and the RecycleEmpty, WPS, Chrome and Feishu preview PNGs. ZIP the complete theme with its files at the archive root. Publish the ZIP at the catalog URL together with the new client. The catalog drives both the download page and the local library. A changed ZIP needs a new URL and hash. Built-in entries omit Url and Hash.
+Give the theme a unique folder under Themes and add Wallpaper.jpg and the RecycleEmpty, WPS, Chrome and Feishu preview PNGs. Commit the previews so clients can fetch them from the repository. ZIP the complete theme with the files at the archive root, then upload it as a GitHub Release asset. Add the Id, Title, immutable release asset Url and uppercase SHA-256 Hash to Studio/theme-catalog.json on main after the ZIP is reachable. Installed clients with catalog refresh can discover the theme without a client release.
 
+For subsequent app builds, exclude the complete downloadable theme from bundled content in Studio.csproj. Add preview files to the bundle only when offline previews are wanted. A changed ZIP needs a new URL and hash. Built-in entries omit Url and Hash.
