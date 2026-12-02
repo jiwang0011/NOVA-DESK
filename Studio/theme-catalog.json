@@ -1,31 +1,45 @@
 [
   {
     "Id": "PLUSH WORLD",
-    "Title": "毛绒世界"
+    "Title": "毛绒世界",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/PLUSH-WORLD.zip",
+    "Hash": "E153A4DF01B1FEC359B36BFEA5E9B7B841C39865E74B69489A356DEFF454BAB2"
   },
   {
     "Id": "CARTOON WORLD",
-    "Title": "卡通世界"
+    "Title": "卡通世界",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/CARTOON-WORLD.zip",
+    "Hash": "0C94D9E6BBCF668206E2734821EDB824063A0CB19422A50F5590EF452A89E480"
   },
   {
     "Id": "CYBER TECH",
-    "Title": "未来科技"
+    "Title": "未来科技",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/CYBER-TECH.zip",
+    "Hash": "649F20CBA093BD1C0FACD6BC8DB0DC68201A9B109693B0B9990C520390463557"
   },
   {
     "Id": "LUXURY SILVER",
-    "Title": "高级银白"
+    "Title": "高级银白",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/LUXURY-SILVER.zip",
+    "Hash": "1C7425706711390B8FCF4FDED592633C7F3216A978783231D317D0368156E831"
   },
   {
     "Id": "ALPINE LAKE",
-    "Title": "高山湖泊"
+    "Title": "高山湖泊",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/ALPINE-LAKE.zip",
+    "Hash": "FB46407E1D538BA68286D861D0B45ABD945AC12E7A8D26CC05C5E5BC57A8C5C7"
   },
   {
     "Id": "AURORA NIGHT",
-    "Title": "极光之夜"
+    "Title": "极光之夜",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/AURORA-NIGHT.zip",
+    "Hash": "06DC28268EC7348AFCBAD40A531B5744222E86171B115974F867FE07A467FFDB"
   },
   {
     "Id": "LILAC SKY",
-    "Title": "淡紫云海"
+    "Title": "淡紫云海",
+    "Url": "https://github.com/jiwang0011/NOVA-DESK/releases/download/v2.0.18/LILAC-SKY.zip",
+    "Hash": "A674A90CE93F768DA5156CE06705E313E86935E42488BA444CD87D19788C2B2E"
   },
   {
     "Id": "ORBIT BLOOM",

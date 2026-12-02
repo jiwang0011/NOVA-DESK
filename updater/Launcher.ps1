@@ -13,7 +13,26 @@ function Get-Current {
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
 # NOVA updater protocol 2 compatibility marker
-# NOVA updater protocol 3
+# NOVA updater protocol 4
+function Check-UpdateWindow {
+    if(!$Prompt){return}
+    [Windows.Forms.Application]::DoEvents()
+    if($updateState.Cancelled){throw [OperationCanceledException]::new()}
+}
+function Get-UpdateHash($path) {
+    if(!$Prompt){return (Get-FileHash -LiteralPath $path).Hash}
+    $digest=[Security.Cryptography.SHA256]::Create()
+    $stream=[IO.File]::OpenRead($path)
+    try {
+        $buffer=New-Object byte[] (1MB)
+        while(($count=$stream.Read($buffer,0,$buffer.Length)) -gt 0){
+            [void]$digest.TransformBlock($buffer,0,$count,$buffer,0)
+            Check-UpdateWindow
+        }
+        [void]$digest.TransformFinalBlock($buffer,0,0)
+        return [BitConverter]::ToString($digest.Hash).Replace('-','')
+    } finally {$stream.Dispose();$digest.Dispose()}
+}
 function Set-DownloadProgress($received,$total,$speed) {
     if(!$Prompt){return}
     if($total -gt 0){
@@ -24,7 +43,7 @@ function Set-DownloadProgress($received,$total,$speed) {
     } else {
         $label.Text='已下载 {0:N1} MB · {1:N2} MB/s' -f ($received/1MB),($speed/1MB)
     }
-    [Windows.Forms.Application]::DoEvents()
+    Check-UpdateWindow
 }
 
 function Receive-Update($source,$partial,[long]$size) {
@@ -37,15 +56,18 @@ function Receive-Update($source,$partial,[long]$size) {
         $offset=if($existing){$existing.Length}else{0L}
         if($size -gt 0 -and $offset -eq $size){return}
         if($size -gt 0 -and $offset -gt $size){Remove-Item -LiteralPath $partial; $offset=0L}
-        $arguments=@('-q','--fail','--location','--silent','--connect-timeout','12','--speed-limit','1','--speed-time','30','--output',('"{0}"' -f $partial))
+        $arguments=@('-q','--fail','--location','--silent','--connect-timeout','12','--speed-limit','1','--speed-time','15','--output',('"{0}"' -f $partial))
         if($offset -gt 0){$arguments+=@('--continue-at','-')}
         $arguments+=('"{0}"' -f $uri.AbsoluteUri)
         $process=Start-Process -FilePath $curl -ArgumentList $arguments -WindowStyle Hidden -PassThru
         $timer=[Diagnostics.Stopwatch]::StartNew()
         try {
-            while(!$process.WaitForExit(250)){
+            while(!$process.WaitForExit(120)){
                 $file=Get-Item -LiteralPath $partial -ErrorAction SilentlyContinue
                 $received=if($file){$file.Length}else{$offset}
+                if($Prompt -and $received -eq $offset){
+                    $bar.Style="Marquee"; $label.Text="正在连接下载服务器（$attempt/3） · 已等待 $([int]$timer.Elapsed.TotalSeconds) 秒"; Check-UpdateWindow; continue
+                }
                 Set-DownloadProgress $received $size ([Math]::Max(0,$received-$offset)/[Math]::Max(0.25,$timer.Elapsed.TotalSeconds))
             }
             if($process.ExitCode -eq 0){return}
@@ -53,7 +75,7 @@ function Receive-Update($source,$partial,[long]$size) {
                 if(Test-Path -LiteralPath $partial){Remove-Item -LiteralPath $partial}
             }
             if($Prompt){$label.Text="连接中断，正在重试（$attempt/3）…"; $window.Refresh()}
-        } finally {$process.Dispose()}
+        } finally {try {if(!$process.HasExited){$process.Kill();$process.WaitForExit()}} finally {$process.Dispose()}}
     }
     throw '暂时无法完成下载。已保存下载进度，下次更新时继续。'
 }
@@ -84,8 +106,9 @@ function Expand-UpdateDelta($baseExe,$patchFile,$outputExe,[long]$targetSize) {
                         if(!$read){throw 'Truncated delta'}
                         $output.Write($buffer,0,$read)
                         $length-=$read
+                        Check-UpdateWindow
                     }
-                    if($Prompt){[Windows.Forms.Application]::DoEvents()}
+                    Check-UpdateWindow
                 }
                 if($patch.BaseStream.Position -ne $patch.BaseStream.Length){throw 'Unexpected delta data'}
             } finally {$output.Dispose()}
@@ -99,19 +122,20 @@ function Try-UpdateDelta($entry,$basis,$source,$exe,[long]$targetSize,$targetHas
        [long]$entry.size -le 0 -or [long]$entry.size -ge $targetSize){return $false}
     $partial=Join-Path $apps "$($entry.sha256).delta.partial"
     try {
-        if((Get-FileHash -LiteralPath $basis).Hash -ne $entry.baseSha256){return $false}
+        if((Get-UpdateHash $basis) -ne $entry.baseSha256){return $false}
         Receive-Update $source $partial $entry.size
-        if((Get-FileHash -LiteralPath $partial).Hash -ne $entry.sha256){
+        if((Get-UpdateHash $partial) -ne $entry.sha256){
             Remove-Item -LiteralPath $partial
             throw 'Delta SHA-256 mismatch'
         }
         if($Prompt){$label.Text='正在合成并校验新版…';$window.Refresh()}
         try {
             Expand-UpdateDelta $basis $partial $exe $targetSize
-            if((Get-FileHash -LiteralPath $exe).Hash -ne $targetHash){throw 'Rebuilt executable SHA-256 mismatch'}
+            if((Get-UpdateHash $exe) -ne $targetHash){throw 'Rebuilt executable SHA-256 mismatch'}
         } finally {Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue}
         return $true
     } catch {
+        if($Prompt -and $updateState.Cancelled){throw}
         if(Test-Path -LiteralPath $exe){Remove-Item -LiteralPath $exe}
         if($Prompt){$label.Text='增量包无法使用，正在下载完整更新…';$window.Refresh()}
         return $false
@@ -121,7 +145,7 @@ function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size,$Del
     if($version -notmatch '^\d+\.\d+\.\d+$' -or $hash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid release metadata'}
     $dest=Join-Path $apps $version
     $installed=Join-Path $dest 'NOVA_DESK.exe'
-    if((Test-Path $installed) -and (Get-FileHash -LiteralPath $installed).Hash -eq $hash){return}
+    if((Test-Path $installed) -and (Get-UpdateHash $installed) -eq $hash){return}
     $stage=New-Item -ItemType Directory (Join-Path $apps ([guid]::NewGuid()))
     try {
         $exe=Join-Path $stage.FullName 'NOVA_DESK.exe'
@@ -131,15 +155,16 @@ function Install-Version($version,$source,$hash,[switch]$Online,[long]$Size,$Del
             $partial=Join-Path $apps "$version-$hash.partial"
             Receive-Update $source $partial $Size
             if($Prompt){$label.Text='正在校验下载文件…';$window.Refresh()}
-            if((Get-FileHash -LiteralPath $partial).Hash -ne $hash){
+            if((Get-UpdateHash $partial) -ne $hash){
                 Remove-Item -LiteralPath $partial
                 throw '下载文件校验失败，请重新更新。'
             }
             [IO.File]::Move($partial,$exe)
         } else {
             Copy-Item -LiteralPath $source -Destination $exe
-            if((Get-FileHash -LiteralPath $exe).Hash -ne $hash){throw 'Installation verification failed'}
+            if((Get-UpdateHash $exe) -ne $hash){throw 'Installation verification failed'}
         }
+        Check-UpdateWindow
         if(Test-Path $dest){
             if(Test-Path $installed){[IO.File]::Replace($exe,$installed,[NullString]::Value)}
             else{[IO.File]::Move($exe,$installed)}
@@ -160,11 +185,19 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             $window.Text="NOVA DESK · 正在更新"
             $window.Width=515
             $window.Height=145
-            $window.ControlBox=$false
+            $window.ControlBox=$true
+            $window.MinimizeBox=$false
+            $window.MaximizeBox=$false
+            $updateState=@{Cancelled=$false}
+            $window.Add_FormClosing({param($sender,$eventArgs)
+                $updateState.Cancelled=$true
+                $eventArgs.Cancel=$true
+                $sender.Hide()
+            })
             $window.StartPosition='CenterScreen'
             $label=New-Object Windows.Forms.Label
             $label.AutoSize=$true
-            $label.Text="正在下载并校验 $($m.version)，下次启动生效…"
+            $label.Text="正在检查本机版本，准备更新至 $($m.version)…"
             $label.Left=16
             $label.Top=20
             $window.Controls.Add($label)
@@ -186,6 +219,7 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             } finally {$lock.Dispose()}
             if($Prompt){[void][Windows.Forms.MessageBox]::Show('更新已下载并校验，下次启动时生效。','NOVA DESK 更新')}
         } catch {
+            if($Prompt -and $updateState.Cancelled){return}
             if($Prompt){[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'NOVA DESK 更新')}
             throw
         } finally {if($Prompt){$window.Dispose()}}

@@ -8,7 +8,7 @@ namespace NovaDesk;
 static class ThemeLibrary
 {
     static readonly HttpClient Client = new();
-    internal record Entry(string Id,string Title,string Url,string Hash);
+    internal record Entry(string Id,string Title,string Url,string Hash,string Preview=null);
     internal static Entry[] Catalog=System.Text.Json.JsonSerializer.Deserialize<Entry[]>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"theme-catalog.json")))!;
     static readonly Dictionary<string,Entry> Downloads=Catalog.Where(x=>x.Url!=null).ToDictionary(x=>x.Id);    static string Cache
@@ -36,6 +36,9 @@ static class ThemeLibrary
                !System.Text.RegularExpressions.Regex.IsMatch(item.Hash,@"\A[0-9A-F]{64}\z") ||
                item.Url?.StartsWith("https://github.com/jiwang0011/NOVA-DESK/releases/download/",StringComparison.Ordinal)!=true ||
                (all.TryGetValue(item.Id,out var prior) && prior.Url==null)) continue;
+            // A cached feed may still point to the retired standalone theme releases.
+            if (item.Url.Contains("/theme-orbit-bloom-2/",StringComparison.Ordinal) ||
+                item.Url.Contains("/theme-feel-the-wind/",StringComparison.Ordinal)) continue;
             all[item.Id]=Downloads[item.Id]=item;
         }
         Catalog=all.Values.ToArray();
@@ -49,21 +52,32 @@ static class ThemeLibrary
         File.WriteAllText(temp,json);
         File.Move(temp,FeedCache,true);
     }
-    static string DownloadAssets(Entry entry) => Path.Combine(Cache, entry.Id, entry.Hash);
+    static string ThemeRoot(string theme) => Path.Combine(Cache, theme);
+    static string Removed(string theme) => Path.Combine(ThemeRoot(theme), ".uninstalled");
+    static string DownloadPath(Entry entry) => Path.Combine(ThemeRoot(entry.Id),entry.Hash);
+    static bool HasFiles(string directory) => File.Exists(Path.Combine(directory,"Folder.ico"));
     public static string Assets(string theme)
     {
-        if (!Downloads.TryGetValue(theme, out var entry))
-            return Path.Combine(AppContext.BaseDirectory, "Themes", theme);
-        var desired = DownloadAssets(entry);
-        if (File.Exists(Path.Combine(desired, "Folder.ico"))) return desired;
-        var versions = Path.GetDirectoryName(desired)!;
-        if (Directory.Exists(versions))
-            foreach (var old in Directory.EnumerateDirectories(versions))
-                if (File.Exists(Path.Combine(old, "Folder.ico"))) return old;
-        return desired;
+        var bundled=Path.Combine(AppContext.BaseDirectory,"Themes",theme);
+        if(!Downloads.TryGetValue(theme,out var entry)) return bundled;
+        var downloaded=DownloadPath(entry);
+        if(File.Exists(Removed(theme)) || HasFiles(downloaded)) return downloaded;
+        return HasFiles(bundled) ? bundled : downloaded;
     }
-    public static bool Installed(string theme) => File.Exists(Path.Combine(
-        Downloads.TryGetValue(theme, out var entry) ? DownloadAssets(entry) : Assets(theme), "Folder.ico"));
+    public static bool Installed(string theme) => !File.Exists(Removed(theme)) && HasFiles(Assets(theme));
+    public static void Uninstall(string theme)
+    {
+        var entry=Downloads[theme];
+        var root=Directory.CreateDirectory(ThemeRoot(entry.Id));
+        if(root.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException("主题路径指向其他目录。");
+        File.WriteAllText(Removed(theme),"");
+        foreach(var version in root.EnumerateDirectories())
+        {
+            if(System.Text.RegularExpressions.Regex.IsMatch(version.Name,@"\A[A-Fa-f0-9]{64}\z") &&
+                !version.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                Directory.Delete(version.FullName,true);
+        }
+    }
     public static async Task Download(string theme)
     {
         if (Installed(theme)) return;
@@ -80,9 +94,12 @@ static class ThemeLibrary
                     throw new InvalidDataException("主题文件校验失败，请重新下载。");
             var extracted = Path.Combine(stage, "files");
             await Task.Run(() => ZipFile.ExtractToDirectory(zip, extracted));
-            Directory.CreateDirectory(Path.GetDirectoryName(DownloadAssets(entry))!);
-            try { Directory.Move(extracted, DownloadAssets(entry)); }
-            catch (IOException) when (Installed(theme)) { }
+            if (!HasFiles(extracted)) throw new InvalidDataException("主题缺少图标。");
+            var target=DownloadPath(entry);
+            Directory.CreateDirectory(ThemeRoot(theme));
+            try { Directory.Move(extracted, target); }
+            catch (IOException) when (HasFiles(target)) { }
+            File.Delete(Removed(theme));
         }
         finally { Directory.Delete(stage, true); }
     }
