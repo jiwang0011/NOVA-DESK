@@ -9,7 +9,7 @@ static class ThemeLibrary
 {
     static readonly HttpClient Client = new();
     internal record Entry(string Id,string Title,string Url,string Hash);
-    internal static readonly Entry[] Catalog=System.Text.Json.JsonSerializer.Deserialize<Entry[]>(
+    internal static Entry[] Catalog=System.Text.Json.JsonSerializer.Deserialize<Entry[]>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"theme-catalog.json")))!;
     static readonly Dictionary<string,Entry> Downloads=Catalog.Where(x=>x.Url!=null).ToDictionary(x=>x.Id);    static string Cache
     {
@@ -19,6 +19,35 @@ static class ThemeLibrary
             var root = app.Parent?.Name == "versions" ? app.Parent.Parent! : app;
             return Path.Combine(root.FullName, "Themes");
         }
+    }
+    static readonly string FeedCache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","catalog-cache.json");
+    static ThemeLibrary()
+    {
+        try { if(File.Exists(FeedCache)) Merge(File.ReadAllText(FeedCache)); }
+        catch(IOException) {} catch(System.Text.Json.JsonException) {} catch(UnauthorizedAccessException) {}
+    }
+    static void Merge(string json)
+    {
+        var all=Catalog.ToDictionary(x=>x.Id);
+        foreach(var item in System.Text.Json.JsonSerializer.Deserialize<Entry[]>(json) ?? Array.Empty<Entry>())
+        {
+            if(item?.Id==null || item.Hash==null || string.IsNullOrWhiteSpace(item.Title) ||
+               !System.Text.RegularExpressions.Regex.IsMatch(item.Id,@"\A[A-Z0-9][A-Z0-9 _-]{0,63}\z") ||
+               !System.Text.RegularExpressions.Regex.IsMatch(item.Hash,@"\A[0-9A-F]{64}\z") ||
+               item.Url?.StartsWith("https://github.com/jiwang0011/NOVA-DESK/releases/download/",StringComparison.Ordinal)!=true ||
+               (all.TryGetValue(item.Id,out var prior) && prior.Url==null)) continue;
+            all[item.Id]=Downloads[item.Id]=item;
+        }
+        Catalog=all.Values.ToArray();
+    }
+    public static async Task Refresh()
+    {
+        var json=await Client.GetStringAsync("https://raw.githubusercontent.com/jiwang0011/NOVA-DESK/main/Studio/theme-catalog.json");
+        Merge(json);
+        Directory.CreateDirectory(Path.GetDirectoryName(FeedCache)!);
+        var temp=FeedCache+Guid.NewGuid();
+        File.WriteAllText(temp,json);
+        File.Move(temp,FeedCache,true);
     }
     public static string Assets(string theme) => Downloads.TryGetValue(theme, out var hash)
         ? Path.Combine(Cache, theme, hash.Hash) : Path.Combine(AppContext.BaseDirectory, "Themes", theme);
@@ -46,6 +75,7 @@ static class ThemeLibrary
         finally { Directory.Delete(stage, true); }
     }
 }
+
 
 
 

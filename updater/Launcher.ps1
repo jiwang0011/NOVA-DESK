@@ -37,7 +37,7 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
     if([version]$m.version -gt [version]$current.Name){
         if($Prompt){
             Add-Type -AssemblyName System.Windows.Forms
-            $choice=[Windows.Forms.MessageBox]::Show("发现新版本 $($m.version)。现在更新并打开吗？选择否将打开当前版本。","NOVA DESK 更新",4,32)
+            $choice=[Windows.Forms.MessageBox]::Show("发现新版本 $($m.version)。现在下载更新吗（下次启动生效）？选择否将打开当前版本。","NOVA DESK 更新",4,32)
             if($choice -ne 'Yes'){return}
             $window=New-Object Windows.Forms.Form
             $window.Text="NOVA DESK · 正在更新"
@@ -47,7 +47,7 @@ function Update-App($current,$base='https://github.com/jiwang0011/NOVA-DESK/rele
             $window.StartPosition='CenterScreen'
             $label=New-Object Windows.Forms.Label
             $label.AutoSize=$true
-            $label.Text="正在下载并校验 $($m.version)，完成后自动打开…"
+            $label.Text="正在下载并校验 $($m.version)，下次启动生效…"
             $label.Left=16
             $label.Top=20
             $window.Controls.Add($label)
@@ -106,10 +106,10 @@ try {
         }
     } else {
         $current=Get-Current
-        try { Update-App $current -Prompt } catch { $_.Exception.Message | Set-Content (Join-Path $root 'last-update-error.txt') -ErrorAction SilentlyContinue }
-        $current=Get-Current
         Start-Process (Join-Path $current.FullName 'NOVA_DESK.exe') -WorkingDirectory $current.FullName
+        try { Update-App $current -Prompt } catch { $_.Exception.Message | Set-Content (Join-Path $root 'last-update-error.txt') -ErrorAction SilentlyContinue }
     }
 } catch {Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'NOVA DESK');exit 1}
+
 
 

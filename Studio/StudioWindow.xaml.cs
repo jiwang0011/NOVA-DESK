@@ -19,9 +19,14 @@ public partial class StudioWindow:Window{
     readonly StudioModel model=new();
     readonly IconStore store=new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));
     readonly DeskState desk=DeskState.Load(); public StudioWindow(){InitializeComponent();Closed+=(s,e)=>taskbarTrim?.Close();Loaded+=async(s,e)=>{AppliedTheme.Text="当前已应用 · "+desk.Theme;try{StartupRegistration.MigrateSiblingRelease();}catch(UnauthorizedAccessException){}modeIndex=Math.Clamp(desk.Mode,0,4);Modes.Content=new[]{"极简桌面","效率工作台","学习专注","星环监控","夜间时钟"}[modeIndex]+"  ⌄";if(desk.NativeTaskbar!=NativeTaskbarStyle.System) await ApplyTaskbar(desk.NativeTaskbar);};DataContext=model;Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();Scenery.Source=Pic("CYBER TECH","Monitor.png");Packs.SelectedItem=ThemeLibrary.Installed(desk.Theme)?desk.Theme:AllThemes[0]; if(store.Pending)model.Status="已有一批图标备份可恢复。";} void Switch(object o,SelectionChangedEventArgs e){if(Packs.SelectedItem is not string name)return;model.Theme=name;DrawCards();model.Selected=model.Icons[0];DataContext=null;DataContext=model;DesktopIcons.Children.Clear();var bin=RecycleBin.Icon();foreach(var a in model.Icons.Where(a=>a.Name==bin || a.Name=="Folder").Concat(model.Icons.Where(a=>a.Name!=bin && a.Name!="Folder").Take(10)))DesktopIcons.Children.Add(new Image{Source=new BitmapImage(new Uri(a.Image)),Margin=new Thickness(3),ToolTip=a.Name==bin?"回收站":a.Name});if(store.Pending)model.Status="已有一批图标备份可恢复。";}
-    static readonly string[] AllThemes=ThemeLibrary.Catalog.Select(x=>x.Id).ToArray();
+    static string[] AllThemes=>ThemeLibrary.Catalog.Select(x=>x.Id).ToArray();
     void Minimize(object s,RoutedEventArgs e)=>WindowState=WindowState.Minimized; void Maximize(object s,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;void CloseApp(object s,RoutedEventArgs e)=>Close();void DragHeader(object s,System.Windows.Input.MouseButtonEventArgs e){if(e.Handled)return;if(e.ClickCount==2)Maximize(s,e);else DragMove();}
-    static BitmapImage Pic(string pack,string file)=>new(new Uri(Path.Combine(AppContext.BaseDirectory,"Themes",pack,file)));
+    static BitmapImage Pic(string pack,string file)
+    {
+        var local=Path.Combine(ThemeLibrary.Assets(pack),file);
+        if(!File.Exists(local)) local=Path.Combine(AppContext.BaseDirectory,"Themes",pack,file);
+        return new BitmapImage(File.Exists(local)?new Uri(local):new Uri("https://raw.githubusercontent.com/jiwang0011/NOVA-DESK/main/Themes/"+Uri.EscapeDataString(pack)+"/"+file));
+    }
     void LocalPage(object sender,RoutedEventArgs e)
     {
         bool open = Market.Visibility == Visibility.Visible || sender != LibraryTab;
@@ -244,8 +249,47 @@ card.Click+=(s,e)=>{Packs.SelectedItem=pack;IconsPage(s,e);};Grid.SetColumn(card
       var part=new Button{Content="重置所选",IsEnabled=false,Padding=new Thickness(12,6,12,6)};var all=new Button{Content="全部重置",Padding=new Thickness(12,6,12,6),Margin=new Thickness(8,0,0,0)};buttons.Children.Add(part);buttons.Children.Add(all);part.Click+=(s,a)=>dialog.DialogResult=true;all.Click+=(s,a)=>{chosen.UnionWith(paths);dialog.DialogResult=true;};
       var list=new StackPanel();panel.Children.Add(new ScrollViewer{Content=list});foreach(var p in paths){var cb=new CheckBox{Content=Path.GetFileName(p),ToolTip=p,Margin=new Thickness(4,6,4,6)};cb.Click+=(s,a)=>{if(cb.IsChecked==true)chosen.Add(p);else chosen.Remove(p);part.IsEnabled=chosen.Count>0;};list.Children.Add(cb);}
       if(dialog.ShowDialog()!=true)return;var failed=new List<string>();foreach(var p in chosen){try{if(store.Targets.Contains(p,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{p});OriginalIcon.Repair(p);}catch(Exception ex){failed.Add(Path.GetFileName(p)+" · "+ex.Message);continue;}desk.Maps.Remove(p);desk.ShellMaps.Remove(p);desk.OriginalIcons.Add(p);}desk.Save();model.Status=$"已恢复 {chosen.Count-failed.Count} 项的原图标。";if(failed.Count>0)MessageBox.Show(this,string.Join("\n",failed),"未能恢复的项目");});}
-    [STAThread]public static void Main(string[] args){if(args.SequenceEqual(new[]{"--update-startup-path"})){Environment.ExitCode=StartupRegistration.MigrateSiblingRelease()?0:1;return;}if(args.SequenceEqual(new[]{"--refresh-desktop-icons"})){Environment.ExitCode=DesktopIconRefresh.Refresh()?0:1;return;}if(args.SequenceEqual(new[]{"--recover-desktop"})){var state=DeskState.Load();var store=new IconStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));var paths=DeskState.Files().Where(AppIcons.IsShortcut).ToHashSet(StringComparer.OrdinalIgnoreCase);foreach(var path in paths){try{if(store.Targets.Contains(path,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{path});}catch(UnauthorizedAccessException){}try{OriginalIcon.Repair(path);}catch(Exception ex){Console.Error.WriteLine(path+" "+ex.Message);continue;}state.OriginalIcons.Add(path);state.Maps.Remove(path);state.ShellMaps.Remove(path);}state.Save();return;}if(args.Length==2 && args[0]=="--taskbar-guard"){ModeDock.Guard(long.Parse(args[1]));return;}if(args.Length==2 && args[0] is "--preview" or "--preview-workbench"){new Application();Window win=args[0]=="--preview-workbench"?new Board(DeskState.Load(),1):new StudioWindow();var view=(FrameworkElement)win.Content;view.Measure(new Size(1220,790));view.Arrange(new Rect(0,0,1220,790));view.UpdateLayout();var bitmap=new RenderTargetBitmap(1220,790,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render((System.Windows.Media.Visual)win.Content);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=File.Create(args[1]);encoder.Save(output);return;}if(args.Length==2 && args[0]=="--self-check"){ShellCheck.Run(Path.Combine(args[1],Guid.NewGuid().ToString()));return;}new Application().Run(new StudioWindow());}
+    static void RunWithTray()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        var window = new StudioWindow();
+        window.ContentRendered += async (s,e) => {
+            await Task.Run(InstalledLauncher.Migrate);
+            try {
+                await ThemeLibrary.Refresh();
+                var selection=window.Packs.SelectedItem;
+                window.Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();
+                window.Packs.SelectedItem=window.Packs.Items.Contains(selection)?selection:AllThemes[0];
+                window.DrawCards();
+            } catch(System.Net.Http.HttpRequestException) {} catch(TaskCanceledException) {} catch(IOException) {} catch(UnauthorizedAccessException) {} catch(System.Text.Json.JsonException) {}
+        };
+        app.MainWindow = window;
+        using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/NovaDesk.ico")).Stream;
+        using var icon = new System.Drawing.Icon(stream, 32, 32);
+        using var menu = new System.Windows.Forms.ContextMenuStrip();
+        using var tray = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = icon,
+            Text = "NOVA DESK",
+            ContextMenuStrip = menu
+        };
+        void ShowWindow()
+        {
+            window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+        menu.Items.Add("打开 NOVA DESK", null, (s,e) => ShowWindow());
+        menu.Items.Add("退出 NOVA DESK", null, (s,e) => window.Close());
+        tray.DoubleClick += (s,e) => ShowWindow();
+        tray.Visible = true;
+        try { app.Run(window); }
+        finally { tray.Visible = false; }
+    }
+    [STAThread]public static void Main(string[] args){if(args.SequenceEqual(new[]{"--update-startup-path"})){Environment.ExitCode=StartupRegistration.MigrateSiblingRelease()?0:1;return;}if(args.SequenceEqual(new[]{"--refresh-desktop-icons"})){Environment.ExitCode=DesktopIconRefresh.Refresh()?0:1;return;}if(args.SequenceEqual(new[]{"--recover-desktop"})){var state=DeskState.Load();var store=new IconStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));var paths=DeskState.Files().Where(AppIcons.IsShortcut).ToHashSet(StringComparer.OrdinalIgnoreCase);foreach(var path in paths){try{if(store.Targets.Contains(path,StringComparer.OrdinalIgnoreCase))store.Restore(new HashSet<string>{path});}catch(UnauthorizedAccessException){}try{OriginalIcon.Repair(path);}catch(Exception ex){Console.Error.WriteLine(path+" "+ex.Message);continue;}state.OriginalIcons.Add(path);state.Maps.Remove(path);state.ShellMaps.Remove(path);}state.Save();return;}if(args.Length==2 && args[0]=="--taskbar-guard"){ModeDock.Guard(long.Parse(args[1]));return;}if(args.Length==2 && args[0] is "--preview" or "--preview-workbench"){new Application();Window win=args[0]=="--preview-workbench"?new Board(DeskState.Load(),1):new StudioWindow();var view=(FrameworkElement)win.Content;view.Measure(new Size(1220,790));view.Arrange(new Rect(0,0,1220,790));view.UpdateLayout();var bitmap=new RenderTargetBitmap(1220,790,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render((System.Windows.Media.Visual)win.Content);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=File.Create(args[1]);encoder.Save(output);return;}if(args.Length==2 && args[0]=="--self-check"){ShellCheck.Run(Path.Combine(args[1],Guid.NewGuid().ToString()));return;}RunWithTray();}
 }
+
+
 
 
 
