@@ -49,9 +49,21 @@ static class ThemeLibrary
         File.WriteAllText(temp,json);
         File.Move(temp,FeedCache,true);
     }
-    public static string Assets(string theme) => Downloads.TryGetValue(theme, out var hash)
-        ? Path.Combine(Cache, theme, hash.Hash) : Path.Combine(AppContext.BaseDirectory, "Themes", theme);
-    public static bool Installed(string theme) => File.Exists(Path.Combine(Assets(theme), "Folder.ico"));
+    static string DownloadAssets(Entry entry) => Path.Combine(Cache, entry.Id, entry.Hash);
+    public static string Assets(string theme)
+    {
+        if (!Downloads.TryGetValue(theme, out var entry))
+            return Path.Combine(AppContext.BaseDirectory, "Themes", theme);
+        var desired = DownloadAssets(entry);
+        if (File.Exists(Path.Combine(desired, "Folder.ico"))) return desired;
+        var versions = Path.GetDirectoryName(desired)!;
+        if (Directory.Exists(versions))
+            foreach (var old in Directory.EnumerateDirectories(versions))
+                if (File.Exists(Path.Combine(old, "Folder.ico"))) return old;
+        return desired;
+    }
+    public static bool Installed(string theme) => File.Exists(Path.Combine(
+        Downloads.TryGetValue(theme, out var entry) ? DownloadAssets(entry) : Assets(theme), "Folder.ico"));
     public static async Task Download(string theme)
     {
         if (Installed(theme)) return;
@@ -68,8 +80,8 @@ static class ThemeLibrary
                     throw new InvalidDataException("主题文件校验失败，请重新下载。");
             var extracted = Path.Combine(stage, "files");
             await Task.Run(() => ZipFile.ExtractToDirectory(zip, extracted));
-            Directory.CreateDirectory(Path.GetDirectoryName(Assets(theme))!);
-            try { Directory.Move(extracted, Assets(theme)); }
+            Directory.CreateDirectory(Path.GetDirectoryName(DownloadAssets(entry))!);
+            try { Directory.Move(extracted, DownloadAssets(entry)); }
             catch (IOException) when (Installed(theme)) { }
         }
         finally { Directory.Delete(stage, true); }
