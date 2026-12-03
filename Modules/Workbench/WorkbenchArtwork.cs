@@ -10,6 +10,11 @@ static class WorkbenchArtwork
 {
     static readonly Dictionary<(string, WorkbenchLocation), ImageSource> Cache = new();
 
+    public static void Release(string theme)
+    {
+        foreach(var location in Enum.GetValues<WorkbenchLocation>()) Cache.Remove((theme,location));
+    }
+
     public static ImageSource Get(string theme, WorkbenchLocation location)
     {
         var key = (theme, location);
@@ -19,7 +24,14 @@ static class WorkbenchArtwork
         if (!File.Exists(file))
             file = Path.Combine(AppContext.BaseDirectory, "Themes", "PLUSH WORLD", "Workbench", location + ".png");
 
-        var bitmap = new BitmapImage(new Uri(file));
+        if(!File.Exists(file)) return null;
+        using var stream=File.OpenRead(file);
+        var bitmap=new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption=BitmapCacheOption.OnLoad;
+        bitmap.DecodePixelWidth=128;
+        bitmap.StreamSource=stream;
+        bitmap.EndInit();
         bitmap.Freeze();
         Cache.Add(key, bitmap);
         return bitmap;

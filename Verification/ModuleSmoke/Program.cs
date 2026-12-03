@@ -10,8 +10,14 @@ class Program
         var studio=new StudioWindow();
         if(studio.FindResource("Glass") is not Style) throw new Exception("Layout resource missing");
         var gallery=(Grid)studio.FindName("Gallery");
-        if(gallery.Children.Count!=3) throw new Exception("Gallery failed");
+        if(gallery.Children.Count!=0) throw new Exception("Gallery failed");
         if(((Panel)studio.FindName("MarketRows")).Children.Count==0) throw new Exception("Downloads failed");
+        var market=(Panel)studio.FindName("MarketRows");
+        var orbit=market.Children.Cast<Border>().Single(b=>((DockPanel)b.Child).Children.OfType<TextBlock>().Any(t=>t.Text=="星轨花园"));
+        var preview=((DockPanel)orbit.Child).Children.OfType<Grid>().First();
+        var wallpaper=(System.Windows.Media.Imaging.BitmapSource)preview.Children.OfType<Image>().First().Source;
+        if(wallpaper==null || wallpaper.PixelWidth>720) throw new Exception("Offline Orbit thumbnail missing or oversized");
+        Console.WriteLine($"Offline Orbit preview {wallpaper.PixelWidth}x{wallpaper.PixelHeight}");
         var asm=typeof(StudioWindow).Assembly;
         var state=Activator.CreateInstance(asm.GetType("NovaDesk.DeskState",true)!);
         for(int mode=0;mode<5;mode++){
@@ -22,7 +28,7 @@ class Program
         if(args.Length>0){
             // Exercise the same download, cache and uninstall code used by the window.
             var library=Assembly.Load("NovaDesk.Themes").GetType("NovaDesk.ThemeLibrary",true)!;
-            const string theme="CARTOON WORLD";
+            string theme=System.IO.Path.GetFileNameWithoutExtension(args[0]).Replace("-"," ");
             bool Installed()=>(bool)library.GetMethod("Installed")!.Invoke(null,new object[]{theme})!;
             var entries=(System.Collections.IDictionary)library.GetField("Downloads",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
             var original=entries[theme]!;
@@ -46,8 +52,16 @@ class Program
                 Task.Run(async()=>await (Task)library.GetMethod("Download")!.Invoke(null,new object[]{theme})!).GetAwaiter().GetResult();
                 serving.GetAwaiter().GetResult();
                 if(!Installed())throw new Exception("Reinstall failed");
+                var assets=(string)library.GetMethod("Assets")!.Invoke(null,new object[]{theme})!;
+                state.GetType().GetProperty("Theme")!.SetValue(state,theme);
+                for(int mode=0;mode<5;mode++){
+                    var themed=(Window)Activator.CreateInstance(asm.GetType("NovaDesk.Board",true)!,state,mode)!;
+                    themed.Close();
+                }
+                var diskBytes=new System.IO.DirectoryInfo(assets).EnumerateFiles("*",System.IO.SearchOption.AllDirectories).Sum(f=>f.Length);
                 library.GetMethod("Uninstall")!.Invoke(null,new object[]{theme});
-                if(Installed())throw new Exception("Downloaded copy remained installed");
+                if(Installed() || System.IO.Directory.Exists(assets))throw new Exception("Downloaded copy remained installed");
+                Console.WriteLine($"Removed downloaded directory containing {diskBytes:N0} bytes");
                 Console.WriteLine("PASS bundled uninstall, verified re-download and downloaded copy removal.");
             } finally {server.Stop();}
         }

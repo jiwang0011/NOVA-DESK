@@ -8,14 +8,19 @@ namespace NovaDesk;
 public partial class StudioWindow:Window{
     readonly StudioModel model=new();
     readonly IconStore store=new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Nova Desk","IconStore"));
-    readonly DeskState desk=DeskState.Load(); public StudioWindow(){InitializeComponent();Closed+=(s,e)=>taskbarTrim?.Close();Loaded+=async(s,e)=>{AppliedTheme.Text="当前已应用 · "+desk.Theme;try{StartupRegistration.MigrateSiblingRelease();}catch(UnauthorizedAccessException){}modeIndex=Math.Clamp(desk.Mode,0,4);Modes.Content=new[]{"极简桌面","效率工作台","学习专注","星环监控","夜间时钟"}[modeIndex]+"  ⌄";if(desk.NativeTaskbar!=NativeTaskbarStyle.System) await ApplyTaskbar(desk.NativeTaskbar);};DataContext=model;Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();Scenery.Source=Pic("CYBER TECH","Monitor.png");Packs.SelectedItem=ThemeLibrary.Installed(desk.Theme)?desk.Theme:AllThemes.First(ThemeLibrary.Installed); if(store.Pending)model.Status="已有一批图标备份可恢复。";} void Switch(object o,SelectionChangedEventArgs e){if(Packs.SelectedItem is not string name)return;model.Theme=name;DrawCards();model.Selected=model.Icons[0];DataContext=null;DataContext=model;DesktopIcons.Children.Clear();var bin=RecycleBin.Icon();foreach(var a in model.Icons.Where(a=>a.Name==bin || a.Name=="Folder").Concat(model.Icons.Where(a=>a.Name!=bin && a.Name!="Folder").Take(10)))DesktopIcons.Children.Add(new Image{Source=new BitmapImage(new Uri(a.Image)),Margin=new Thickness(3),ToolTip=a.Name==bin?"回收站":a.Name});if(store.Pending)model.Status="已有一批图标备份可恢复。";}
+    readonly DeskState desk=DeskState.Load(); public StudioWindow(){InitializeComponent();Closed+=(s,e)=>taskbarTrim?.Close();Loaded+=async(s,e)=>{AppliedTheme.Text="当前已应用 · "+desk.Theme;try{StartupRegistration.MigrateSiblingRelease();}catch(UnauthorizedAccessException){}modeIndex=Math.Clamp(desk.Mode,0,4);Modes.Content=new[]{"极简桌面","效率工作台","学习专注","星环监控","夜间时钟"}[modeIndex]+"  ⌄";if(desk.NativeTaskbar!=NativeTaskbarStyle.System) await ApplyTaskbar(desk.NativeTaskbar);};DataContext=model;Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();Scenery.Source=Pic("CYBER TECH","Monitor.png");Packs.SelectedItem=ThemeLibrary.Installed(desk.Theme)?desk.Theme:AllThemes.FirstOrDefault(ThemeLibrary.Installed); if(Packs.SelectedItem==null){Market.Visibility=Visibility.Visible;StorePage.Visibility=LocalTools.Visibility=StudioPage.Visibility=Visibility.Collapsed;LibraryTab.Content="本地";DrawCards(true);}if(store.Pending)model.Status="已有一批图标备份可恢复。";} void Switch(object o,SelectionChangedEventArgs e){if(Packs.SelectedItem is not string name)return;model.Theme=name;DrawCards();model.Selected=model.Icons.FirstOrDefault();DataContext=null;DataContext=model;DesktopIcons.Children.Clear();var bin=RecycleBin.Icon();foreach(var a in model.Icons.Where(a=>a.Name==bin || a.Name=="Folder").Concat(model.Icons.Where(a=>a.Name!=bin && a.Name!="Folder").Take(10)))DesktopIcons.Children.Add(new Image{Source=a.Preview,Margin=new Thickness(3),ToolTip=a.Name==bin?"回收站":a.Name});if(store.Pending)model.Status="已有一批图标备份可恢复。";}
     static string[] AllThemes=>ThemeLibrary.Catalog.Select(x=>x.Id).ToArray();
     void Minimize(object s,RoutedEventArgs e)=>WindowState=WindowState.Minimized; void Maximize(object s,RoutedEventArgs e)=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;void CloseApp(object s,RoutedEventArgs e)=>Close();void DragHeader(object s,System.Windows.Input.MouseButtonEventArgs e){if(e.Handled)return;if(e.ClickCount==2)Maximize(s,e);else DragMove();}
     static BitmapImage Pic(string pack,string file)
     {
         var local=Path.Combine(ThemeLibrary.Assets(pack),file);
         if(!File.Exists(local)) local=Path.Combine(AppContext.BaseDirectory,"Themes",pack,file);
-        return new BitmapImage(File.Exists(local)?new Uri(local):new Uri("https://raw.githubusercontent.com/jiwang0011/NOVA-DESK/main/Themes/"+Uri.EscapeDataString(pack)+"/"+file));
+        if(!File.Exists(local)){
+            var entry=ThemeLibrary.Catalog.FirstOrDefault(e=>e.Id==pack);
+            if(entry?.Hash!=null)local=Path.Combine(AppContext.BaseDirectory,"Previews",entry.Hash,file);
+        }
+        if(File.Exists(local))return Thumbnail.Read(local,file=="Wallpaper.jpg"?720:file=="Monitor.png"?1440:80);
+        return null;
     }
 void Run(Action action){try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message);}}
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
@@ -48,8 +53,8 @@ void Run(Action action){try{action();}catch(Exception ex){MessageBox.Show(this,e
                 await ThemeLibrary.Refresh();
                 var selection=window.Packs.SelectedItem;
                 window.Packs.ItemsSource=AllThemes.Where(ThemeLibrary.Installed).ToArray();
-                window.Packs.SelectedItem=window.Packs.Items.Contains(selection)?selection:AllThemes.First(ThemeLibrary.Installed);
-                window.DrawCards();
+                window.Packs.SelectedItem=window.Packs.Items.Contains(selection)?selection:AllThemes.FirstOrDefault(ThemeLibrary.Installed);
+                window.DrawCards(true);
             } catch(System.Net.Http.HttpRequestException) {} catch(TaskCanceledException) {} catch(IOException) {} catch(UnauthorizedAccessException) {} catch(System.Text.Json.JsonException) {}
         };
         app.MainWindow = window;

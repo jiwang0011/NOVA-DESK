@@ -14,7 +14,7 @@ partial class Board
         if (!orbit)
         {
             var image = rose ? Path.Combine(assets,"Monitor.jpg") : Path.Combine(AppContext.BaseDirectory,"Themes","CYBER TECH","Monitor.png");
-            Background = new ImageBrush(new BitmapImage(new Uri(image))) { Stretch=Stretch.UniformToFill };
+            if(File.Exists(image)) Background = new ImageBrush(ThemeLibrary.LoadImage(new Uri(image))) { Stretch=Stretch.UniformToFill };
         }
         clock.FontSize=64;
         header.HorizontalAlignment=HorizontalAlignment.Right;

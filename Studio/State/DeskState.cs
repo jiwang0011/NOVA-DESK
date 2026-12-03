@@ -28,7 +28,7 @@ class DeskState{
  [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool GetWall(int action,int len,StringBuilder path,int flags);
  [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool PutWall(int action,int len,string path,int flags);
  public void SetWall(string source,string theme=null){
- var picture=new BitmapImage(new Uri(source));Directory.CreateDirectory(Root);
+ var picture=ThemeLibrary.LoadImage(new Uri(source));Directory.CreateDirectory(Root);
  string path=Path.Combine(Root,Guid.NewGuid()+".bmp");var bmp=new BmpBitmapEncoder();bmp.Frames.Add(BitmapFrame.Create(picture));using(var stream=File.Create(path))bmp.Save(stream);
  if(Original==null){var buffer=new StringBuilder(32768);if(!GetWall(115,buffer.Capacity,buffer,0))throw new IOException("无法读取原壁纸");Original=buffer.ToString();PreviousTheme=Theme;Save();}
  if(!PutWall(20,0,path,3))throw new IOException("Windows 未接受壁纸设置");Wall=path;if(theme!=null)Theme=theme;Save();}

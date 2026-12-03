@@ -11,13 +11,10 @@
   <ItemGroup>
     <EmbeddedResource Include="../updater/Launcher.ps1" LogicalName="NovaDesk.Launcher.ps1" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Content Include="Previews/**/*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="theme-catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="NovaDesk.ico" />
-    <Content Include="$(ThemeRoot)/**/*" Exclude="$(ThemeRoot)/ORBIT BLOOM/**/*;$(ThemeRoot)/FEEL THE WIND/**/*">
-      <Link>Themes/%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-    <Content Include="Vendor/TranslucentTB/**/*" Exclude="Vendor/TranslucentTB/settings.json" CopyToOutputDirectory="PreserveNewest" />
+<Content Include="Vendor/TranslucentTB/**/*" Exclude="Vendor/TranslucentTB/settings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Modules/Themes/NovaDesk.Themes.csproj" />

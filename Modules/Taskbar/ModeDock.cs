@@ -34,7 +34,7 @@ sealed class ModeDock:Window{
  ImageSource RoseIcon(string name){
      if(!roseIcons.TryGetValue(name,out var image)){
          var file=Path.Combine(ThemeLibrary.Assets("FEEL THE WIND"),name+".png");
-         if(File.Exists(file)){image=new BitmapImage(new Uri(file));image.Freeze();}
+         if(File.Exists(file)){image=ThemeLibrary.LoadImage(new Uri(file));image.Freeze();}
          roseIcons[name]=image;
      }
      return image;

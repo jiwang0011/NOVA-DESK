@@ -58,25 +58,34 @@ static class ThemeLibrary
     static bool HasFiles(string directory) => File.Exists(Path.Combine(directory,"Folder.ico"));
     public static string Assets(string theme)
     {
-        var bundled=Path.Combine(AppContext.BaseDirectory,"Themes",theme);
-        if(!Downloads.TryGetValue(theme,out var entry)) return bundled;
-        var downloaded=DownloadPath(entry);
-        if(File.Exists(Removed(theme)) || HasFiles(downloaded)) return downloaded;
-        return HasFiles(bundled) ? bundled : downloaded;
+        return Downloads.TryGetValue(theme,out var entry) ? DownloadPath(entry) : Path.Combine(Cache,".none");
     }
-    public static bool Installed(string theme) => !File.Exists(Removed(theme)) && HasFiles(Assets(theme));
+    public static System.Windows.Media.Imaging.BitmapImage LoadImage(Uri uri)
+    {
+        using var stream=new FileStream(uri.LocalPath,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+        var image=new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.StreamSource=stream;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+    public static bool Installed(string theme) => Downloads.ContainsKey(theme) && HasFiles(Assets(theme)) && !File.Exists(Removed(theme));
     public static void Uninstall(string theme)
     {
         var entry=Downloads[theme];
         var root=Directory.CreateDirectory(ThemeRoot(entry.Id));
         if(root.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException("主题路径指向其他目录。");
-        File.WriteAllText(Removed(theme),"");
+
         foreach(var version in root.EnumerateDirectories())
         {
             if(System.Text.RegularExpressions.Regex.IsMatch(version.Name,@"\A[A-Fa-f0-9]{64}\z") &&
                 !version.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 Directory.Delete(version.FullName,true);
         }
+        File.Delete(Removed(theme));
+        if(!root.EnumerateFileSystemInfos().Any()) root.Delete();
     }
     public static async Task Download(string theme)
     {
