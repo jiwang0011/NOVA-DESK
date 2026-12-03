@@ -13,7 +13,7 @@ function Get-Current {
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
 # NOVA updater protocol 2 compatibility marker
-# NOVA updater protocol 5
+# NOVA updater protocol 6
 function Check-UpdateWindow {
     if(!$Prompt){return}
     [Windows.Forms.Application]::DoEvents()
@@ -51,6 +51,12 @@ function Receive-Update($source,$partial,[long]$size) {
     if($uri.IsFile){Copy-Item -LiteralPath $uri.LocalPath -Destination $partial -Force;return}
     $curl=Join-Path ([Environment]::GetFolderPath('System')) 'curl.exe'
     if(!(Test-Path -LiteralPath $curl)){throw 'Windows curl.exe is required for online updates.'}
+    $asset=[IO.Path]::GetFileName($uri.AbsolutePath)
+    $kind=if($asset -like '*.delta'){'增量包'}elseif($asset -like '*.dll'){'功能模块'}else{'完整程序'}
+    $mirror=$null
+    if($uri.AbsoluteUri -cmatch '^https://github\.com/jiwang0011/NOVA-DESK/releases/download/v(\d+\.\d+\.\d+)/(NOVA_DESK_from-\d+\.\d+\.\d+\.delta)$'){
+        $mirror="https://raw.githubusercontent.com/jiwang0011/NOVA-DESK/v$($Matches[1])/updater/patches/$($Matches[2])"
+    }
     for($attempt=1;$attempt -le 3;$attempt++){
         $existing=Get-Item -LiteralPath $partial -ErrorAction SilentlyContinue
         $offset=if($existing){$existing.Length}else{0L}
@@ -58,7 +64,10 @@ function Receive-Update($source,$partial,[long]$size) {
         if($size -gt 0 -and $offset -gt $size){Remove-Item -LiteralPath $partial; $offset=0L}
         $arguments=@('-q','--fail','--location','--silent','--connect-timeout','12','--speed-limit','1','--speed-time','15','--output',('"{0}"' -f $partial))
         if($offset -gt 0){$arguments+=@('--continue-at','-')}
-        $arguments+=('"{0}"' -f $uri.AbsoluteUri)
+        $useMirror=$attempt -eq 2 -and $mirror
+        $endpoint=if($useMirror){$mirror}else{$uri.AbsoluteUri}
+        $route=if($useMirror){'备用线路'}else{'发布服务器'}
+        $arguments+=('"{0}"' -f $endpoint)
         $process=Start-Process -FilePath $curl -ArgumentList $arguments -WindowStyle Hidden -PassThru
         $timer=[Diagnostics.Stopwatch]::StartNew()
         try {
@@ -66,18 +75,19 @@ function Receive-Update($source,$partial,[long]$size) {
                 $file=Get-Item -LiteralPath $partial -ErrorAction SilentlyContinue
                 $received=if($file){$file.Length}else{$offset}
                 if($Prompt -and $received -eq $offset){
-                    $bar.Style="Marquee"; $label.Text="正在连接下载服务器（$attempt/3） · 已等待 $([int]$timer.Elapsed.TotalSeconds) 秒"; Check-UpdateWindow; continue
+                    $bar.Style="Marquee"; $label.Text="正在连接$kind · $route（$attempt/3） · 已等待 $([int]$timer.Elapsed.TotalSeconds) 秒"; Check-UpdateWindow; continue
                 }
                 Set-DownloadProgress $received $size ([Math]::Max(0,$received-$offset)/[Math]::Max(0.25,$timer.Elapsed.TotalSeconds))
             }
             if($process.ExitCode -eq 0){return}
+            $lastCode=$process.ExitCode
             if($process.ExitCode -eq 33 -or $process.ExitCode -eq 36){
                 if(Test-Path -LiteralPath $partial){Remove-Item -LiteralPath $partial}
             }
             if($Prompt){$label.Text="连接中断，正在重试（$attempt/3）…"; $window.Refresh()}
         } finally {try {if(!$process.HasExited){$process.Kill();$process.WaitForExit()}} finally {$process.Dispose()}}
     }
-    throw '暂时无法完成下载。已保存下载进度，下次更新时继续。'
+    throw "下载$kind 失败（已尝试 3 次，curl 错误 $lastCode）。已保留可续传的数据。"
 }
 function Expand-UpdateDelta($baseExe,$patchFile,$outputExe,[long]$targetSize) {
     $basis=[IO.File]::OpenRead($baseExe)
@@ -123,7 +133,9 @@ function Try-UpdateDelta($entry,$basis,$source,$exe,[long]$targetSize,$targetHas
     $partial=Join-Path $apps "$($entry.sha256).delta.partial"
     try {
         if((Get-UpdateHash $basis) -ne $entry.baseSha256){return $false}
+        $transferring=$true
         Receive-Update $source $partial $entry.size
+        $transferring=$false
         if((Get-UpdateHash $partial) -ne $entry.sha256){
             Remove-Item -LiteralPath $partial
             throw 'Delta SHA-256 mismatch'
@@ -135,7 +147,7 @@ function Try-UpdateDelta($entry,$basis,$source,$exe,[long]$targetSize,$targetHas
         } finally {Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue}
         return $true
     } catch {
-        if($Prompt -and $updateState.Cancelled){throw}
+        if($transferring -or ($Prompt -and $updateState.Cancelled)){throw}
         if(Test-Path -LiteralPath $exe){Remove-Item -LiteralPath $exe}
         if($Prompt){$label.Text='增量包无法使用，正在下载完整更新…';$window.Refresh()}
         return $false

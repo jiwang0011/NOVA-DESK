@@ -63,7 +63,7 @@ internal static class InstalledLauncher
             var check = existing.LastIndexOf("try { Update-App $current", StringComparison.Ordinal);
             var start = existing.LastIndexOf("Start-Process (Join-Path $current.FullName", StringComparison.Ordinal);
             if (check < 0 || start < 0 || !existing.Contains("jiwang0011/NOVA-DESK/releases") ||
-                System.Text.RegularExpressions.Regex.IsMatch(existing, @"(?m)^# NOVA updater protocol (?:[5-9]|[1-9][0-9]+)\s*$")) return;
+                System.Text.RegularExpressions.Regex.IsMatch(existing, @"(?m)^# NOVA updater protocol (?:[6-9]|[1-9][0-9]+)\s*$")) return;
             using var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("NovaDesk.Launcher.ps1")!;
             using (var output = File.Create(staged)) payload.CopyTo(output);
             File.Replace(staged, path, path + ".pre-background-update.bak");
