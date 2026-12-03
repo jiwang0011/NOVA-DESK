@@ -8,6 +8,8 @@ class Program
     {
         var app=new Application();
         var studio=new StudioWindow();
+        if(studio.FindName("Scenery") is not Image { Source: System.Windows.Media.Imaging.BitmapSource })
+            throw new Exception("Main window background missing");
         if(studio.FindResource("Glass") is not Style) throw new Exception("Layout resource missing");
         var gallery=(Grid)studio.FindName("Gallery");
         if(gallery.Children.Count!=0) throw new Exception("Gallery failed");
@@ -25,6 +27,14 @@ class Program
             if(board.Content is not DockPanel) throw new Exception("Mode "+mode);
             board.Close();
         }
+        foreach(var themeId in new[]{"PLUSH WORLD","CARTOON WORLD","CYBER TECH","LUXURY SILVER","ALPINE LAKE","AURORA NIGHT","LILAC SKY"}){
+            state.GetType().GetProperty("Theme")!.SetValue(state,themeId);
+            var board=(Window)Activator.CreateInstance(asm.GetType("NovaDesk.Board",true)!,state,3)!;
+            if(board.Background is not System.Windows.Media.ImageBrush { ImageSource: System.Windows.Media.Imaging.BitmapSource })
+                throw new Exception("Monitor background missing for "+themeId);
+            board.Close();
+        }
+        Console.WriteLine("Verified main window and all seven shared monitor backgrounds.");
         if(args.Length>0){
             // Exercise the same download, cache and uninstall code used by the window.
             var library=Assembly.Load("NovaDesk.Themes").GetType("NovaDesk.ThemeLibrary",true)!;

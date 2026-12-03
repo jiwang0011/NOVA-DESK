@@ -11,6 +11,8 @@ sealed class IconStore(string root)
     string Journal => Path.Combine(root,"pending.json");
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern bool WritePrivateProfileString(string section,string key,string value,string path);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern uint GetPrivateProfileString(string section,string key,string fallback,StringBuilder value,uint size,string path);
     [DllImport("shell32.dll")] static extern void SHChangeNotify(int evt,uint flags,[MarshalAs(UnmanagedType.LPWStr)]string path,IntPtr unused);
     static string FileFor(Snapshot s) => s.Folder ? Path.Combine(s.Target,"desktop.ini") : s.Target;
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -27,6 +29,31 @@ sealed class IconStore(string root)
     [DllImport("shell32.dll",EntryPoint="SHChangeNotify")]
     static extern void NotifyImage(int change,uint flags,IntPtr first,IntPtr second);
     static void Refresh(Snapshot s){SHChangeNotify(0x2000,0x2005,s.Target,IntPtr.Zero);if(s.Folder){SHChangeNotify(0x0800,0x2005,s.Target,IntPtr.Zero);string parent=Path.GetDirectoryName(s.Target);if(parent!=null)SHChangeNotify(0x1000,0x2005,parent,IntPtr.Zero);}}
+    internal void MigrateFolderAttributes()
+    {
+        if(!Pending) return;
+        using var guard=File.Open(Path.Combine(root,"lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        if(!Pending) return;
+        var snapshots=JsonSerializer.Deserialize<List<Snapshot>>(File.ReadAllText(Journal));
+        foreach(var snapshot in snapshots.Where(entry=>entry.Folder && !entry.FolderAttributes.HasFlag(FileAttributes.ReadOnly)))
+        {
+            try
+            {
+                var attributes=File.GetAttributes(snapshot.Target);
+                if(!attributes.HasFlag(FileAttributes.ReadOnly) || attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                var icon=new StringBuilder(32768);
+                GetPrivateProfileString(".ShellClassInfo","IconFile","",icon,(uint)icon.Capacity,FileFor(snapshot));
+                if(!string.Equals(Path.GetDirectoryName(icon.ToString()),root,StringComparison.OrdinalIgnoreCase)) continue;
+                File.SetAttributes(snapshot.Target,(attributes & ~FileAttributes.ReadOnly)|FileAttributes.System);
+                Refresh(snapshot);
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.WriteLine(ex);
+            }
+        }
+    }
+
     public bool Pending => File.Exists(Journal);
     public void Apply(string[] paths,string icon)=>Apply(paths,p=>icon); public void Apply(string[] paths,Func<string,string> select)
     {
@@ -56,7 +83,7 @@ string target=FileFor(s);
                 File.SetAttributes(target,File.GetAttributes(target)&~FileAttributes.ReadOnly);
                 if(!WritePrivateProfileString(".ShellClassInfo","IconFile",stable,target)||!WritePrivateProfileString(".ShellClassInfo","IconIndex","0",target)||!WritePrivateProfileString(".ShellClassInfo","IconResource",stable+",0",target))throw new IOException("无法写入文件夹图标");
                 File.SetAttributes(target,File.GetAttributes(target)|FileAttributes.Hidden|FileAttributes.System);
-                File.SetAttributes(s.Target,s.FolderAttributes|FileAttributes.ReadOnly);
+                File.SetAttributes(s.Target,s.FolderAttributes|FileAttributes.System);
                 if (imageList != IntPtr.Zero)
                     NotifyImage(0x8000,0x1003,IntPtr.Zero,new IntPtr(previousImage.Index));
             }else if(Path.GetExtension(target).Equals(".url",StringComparison.OrdinalIgnoreCase)){if(!WritePrivateProfileString("InternetShortcut","IconFile",stable,target)||!WritePrivateProfileString("InternetShortcut","IconIndex","0",target))throw new IOException("无法写入网址快捷方式图标");}else{

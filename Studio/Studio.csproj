@@ -12,6 +12,7 @@
     <EmbeddedResource Include="../updater/Launcher.ps1" LogicalName="NovaDesk.Launcher.ps1" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <Content Include="Previews/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Backgrounds/Monitor.jpg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="theme-catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="NovaDesk.ico" />
 <Content Include="Vendor/TranslucentTB/**/*" Exclude="Vendor/TranslucentTB/settings.json" CopyToOutputDirectory="PreserveNewest" />

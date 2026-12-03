@@ -6,6 +6,8 @@ using System.Windows.Media;
 namespace NovaDesk;
 partial class Board
 {
+    internal static string SharedMonitorBackground => Path.Combine(AppContext.BaseDirectory,"Backgrounds","Monitor.jpg");
+
     void BuildMonitorHome(DockPanel outer, StackPanel header, string assets)
     {
         bool hasIcons = new[]{"Cpu","Gpu","Ram","Network"}.All(key => File.Exists(Path.Combine(assets,"Monitor",key+".png")));
@@ -13,7 +15,7 @@ partial class Board
         bool rose = Rose && hasIcons && File.Exists(Path.Combine(assets,"Monitor.jpg"));
         if (!orbit)
         {
-            var image = rose ? Path.Combine(assets,"Monitor.jpg") : Path.Combine(AppContext.BaseDirectory,"Themes","CYBER TECH","Monitor.png");
+            var image = rose ? Path.Combine(assets,"Monitor.jpg") : SharedMonitorBackground;
             if(File.Exists(image)) Background = new ImageBrush(ThemeLibrary.LoadImage(new Uri(image))) { Stretch=Stretch.UniformToFill };
         }
         clock.FontSize=64;
